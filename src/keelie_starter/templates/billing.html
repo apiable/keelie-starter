@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Billing · {{ plan.name }}{% endblock %}
+{% block content %}
+{% include "_account_nav.html" %}
+{% set s = subscription %}
+{% set packs = plan.pricing.credit_packs | sort(attribute='credits') %}
+<div class="stack">
+  <div class="grid-2">
+    <div class="card">
+      <h2>Your plan</h2>
+      {% include "_price.html" %}
+      <p class="small muted" style="margin-top:12px">
+        {% if plan.pricing.fee %}
+          {% if s.paid_period %}Paid through {{ month_text(s.paid_period) }}. The fee is charged to your card on the 1st of each month.{% else %}Not paid yet.{% endif %}
+        {% else %}No monthly fee.{% endif %}
+      </p>
+      <div class="push actions"><a class="button secondary" href="/subscriptions/{{ s.id }}/plan">Change or cancel</a></div>
+    </div>
+    <div class="card">
+      <h2>Card</h2>
+      {% if s.auto_reload_card_saved %}
+        <p>A card is saved for automatic top-ups.</p>
+        <p class="small muted">To use another card, buy a pack and tick "Save this card".</p>
+      {% else %}
+        <p>No card is saved.</p>
+        <p class="small muted">{% if packs %}Tick "Save this card" when you buy a pack, and it can top up your balance by itself.{% else %}Your card is asked for at each payment.{% endif %}</p>
+      {% endif %}
+      <p class="small muted">Card payments go through Stripe. We never see your card number.</p>
+      {% if packs and s.status == 'active' %}<div class="push"><a class="button secondary" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a></div>{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Payments for packs</h2><span class="small muted">Newest first</span></div>
+    {% if payments %}
+    <div class="table-wrap"><table>
+      <tr><th>Date</th><th>What</th><th class="num">Price</th><th>Reference</th></tr>
+      {% for row in payments %}
+      <tr>
+        <td>{{ date_text(row.entry.created_at, with_time=true) }}</td>
+        <td>{{ credits_text(row.entry.amount) }} credits</td>
+        <td class="num">{% if row.price is not none %}{{ money(row.price, plan.currency) }}{% else %}<span class="muted">n/a</span>{% endif %}</td>
+        <td><code class="small">{{ row.entry.stripe_ref or '' }}</code></td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    <p class="fine" style="margin-top:12px">Prices are today's list prices, before any tax. Your bank statement shows the exact amount.</p>
+    {% else %}
+    <p class="empty">No packs bought yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="grid-2">
+    <div class="card" id="limit">
+      <h2>Monthly limit</h2>
+      <p class="small muted">The most credits your code may use in a calendar month (UTC). At the limit, your code gets no new tokens until the 1st. It's a brake, not a bill.</p>
+      {% if limit_error %}<div class="error">{{ limit_error }}</div>{% endif %}
+      <form method="post" action="/subscriptions/{{ s.id }}/limit" data-once>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="form-row">
+          <div><label for="spend_cap">Limit, in credits</label>
+            <input id="spend_cap" type="text" inputmode="numeric" name="spend_cap" value="{{ s.spend_cap or '' }}" placeholder="No limit"></div>
+          <div><label for="alert_percent">Warn me at</label>
+            <select id="alert_percent" name="alert_percent">{% for pct in [50, 75, 80, 90, 95] %}<option value="{{ pct }}" {% if pct == s.spend_alert_percent %}selected{% endif %}>{{ pct }}% of the limit</option>{% endfor %}</select></div>
+        </div>
+        <p class="hint">Leave the limit empty for none.</p>
+        <p style="margin-top:12px"><button type="submit">Save the limit</button></p>
+      </form>
+    </div>
+
+    <div class="card" id="auto-top-up">
+      <h2>Automatic top-up</h2>
+      {% if not packs %}
+        <p class="small muted">Your plan sells no packs, so there's nothing to top up.</p>
+      {% else %}
+        <p class="small muted">When your balance falls below a level, we buy one pack with your saved card. It needs a saved card and a monthly limit.</p>
+        {% if s.auto_reload %}
+          <div class="success" style="margin-bottom:12px">On: below {{ credits_text(s.auto_reload.threshold) }} credits, we buy {{ credits_text(s.auto_reload.pack) }} credits.
+            {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% endif %}</div>
+        {% endif %}
+        {% if auto_error %}<div class="error">{{ auto_error }}</div>{% endif %}
+        <form method="post" action="/subscriptions/{{ s.id }}/auto-top-up" data-once>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="turn" value="on">
+          <div class="form-row">
+            <div><label for="threshold">When the balance falls below</label>
+              <input id="threshold" type="number" min="0" step="1" name="threshold" value="{{ s.auto_reload.threshold if s.auto_reload else (packs[0].credits // 10) }}"></div>
+            <div><label for="pack">Buy</label>
+              <select id="pack" name="pack">{% for pack in packs %}<option value="{{ pack.credits }}" {% if s.auto_reload and s.auto_reload.pack == pack.credits %}selected{% endif %}>{{ credits_text(pack.credits) }} credits for {{ money(pack.price, plan.currency) }}</option>{% endfor %}</select></div>
+          </div>
+          <label class="inline"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> I agree that you charge my saved card for a pack each time my balance falls below this level, up to my monthly limit.</label>
+          <div class="actions"><button type="submit">{% if s.auto_reload %}Save{% else %}Turn on{% endif %}</button></div>
+        </form>
+        {% if s.auto_reload %}
+        <form method="post" action="/subscriptions/{{ s.id }}/auto-top-up" data-once style="margin-top:8px">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="turn" value="off">
+          <button class="secondary small" type="submit">Turn off</button>
+        </form>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card" id="details">
+    <div class="card-head"><h2>Billing details</h2><span class="small muted">For all your plans</span></div>
+    <p class="small muted">Who your invoices are for. A VAT ID lets an EU business buy without VAT, under the reverse charge.</p>
+    {% if request.query_params.get('saved') %}<div class="success" style="margin-bottom:12px">Saved.</div>{% endif %}
+    {% if details_error %}<div class="error">{{ details_error }}</div>{% endif %}
+    <form method="post" action="/subscriptions/{{ s.id }}/billing-details" data-once>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form-row">
+        <div><label for="company">Company or name</label><input id="company" type="text" name="company" value="{{ details.company }}" autocomplete="organization"></div>
+        <div><label for="vat_id">VAT ID</label><input id="vat_id" type="text" name="vat_id" value="{{ details.vat_id }}" placeholder="FI12345678"></div>
+      </div>
+      <label for="address">Address</label>
+      <textarea id="address" name="address" autocomplete="street-address">{{ details.address }}</textarea>
+      <div class="form-row">
+        <div><label for="country">Country</label><input id="country" type="text" name="country" value="{{ details.country }}" maxlength="2" placeholder="FI" autocomplete="country"><p class="hint">Two letters, such as FI, DE or US.</p></div>
+      </div>
+      <p style="margin-top:12px"><button type="submit">Save details</button></p>
+    </form>
+  </div>
+</div>
+{% endblock %}

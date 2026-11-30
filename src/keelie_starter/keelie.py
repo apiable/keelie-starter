@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from keelie_starter.models import (
     Credential,
     CredentialCreated,
+    LedgerEntry,
+    LedgerPage,
     Org,
     Payment,
     Plan,
@@ -25,12 +27,16 @@ from keelie_starter.models import (
     Subject,
     Subscription,
     TokenInfo,
+    UsageCounter,
+    UsageCounterPage,
 )
 
 # `info.version` of the contract. Pinned, so a newer Keelie cannot change what we get.
 API_VERSION = "2026-10-08"
 PLAN_CACHE_SECONDS = 300
 TOKEN_INFO_CACHE_SECONDS = 3600
+# The most ledger pages one page view reads. 20 pages of 100 entries.
+LEDGER_PAGES = 20
 
 log = logging.getLogger("keelie_starter.keelie")
 
@@ -64,6 +70,11 @@ class KeelieApi(Protocol):
         self, subject_id: str, plan_id: str, key: str
     ) -> Subscription: ...
     async def get_subscription(self, subscription_id: str) -> Subscription: ...
+    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription: ...
+    async def cancel(self, subscription_id: str) -> Subscription: ...
+    async def update_subscription(self, subscription_id: str, patch: Json) -> Subscription: ...
+    async def ledger(self, subscription_id: str) -> list[LedgerEntry]: ...
+    async def usage_counters(self, subscription_id: str, period: str) -> list[UsageCounter]: ...
     async def pay(self, subscription_id: str, consent_ref: str, key: str) -> Payment: ...
     async def top_up(
         self, subscription_id: str, credits: int, save_card: bool, key: str
@@ -147,6 +158,7 @@ class KeelieClient:
         body: Json | None = None,
         key: str | None = None,
         params: dict[str, str] | None = None,
+        content_type: str | None = None,
     ) -> tuple[Json | None, bool]:
         """One call to Keelie. Returns the body and whether Keelie replayed an earlier answer.
 
@@ -164,6 +176,8 @@ class KeelieClient:
             }
             if key is not None:
                 headers["Idempotency-Key"] = key
+            if content_type is not None:
+                headers["Content-Type"] = content_type
             try:
                 answer = await self._http.request(
                     method, path, json=body, params=params, headers=headers
@@ -211,8 +225,9 @@ class KeelieClient:
         *,
         body: Json | None = None,
         key: str | None = None,
+        content_type: str | None = None,
     ) -> M:
-        data, _ = await self.call(method, path, body=body, key=key)
+        data, _ = await self.call(method, path, body=body, key=key, content_type=content_type)
         if data is None:
             raise KeelieError(502, "empty-answer", None, None)
         return model.model_validate(data)
@@ -256,6 +271,60 @@ class KeelieClient:
 
     async def get_subscription(self, subscription_id: str) -> Subscription:
         return await self._read(Subscription, "GET", f"/subscriptions/{subscription_id}")
+
+    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription:
+        """From the start of next month. The subscription's own plan takes a pending change back.
+
+        No Idempotency-Key in the contract: the same plan twice is the same outcome.
+        """
+        path = f"/subscriptions/{subscription_id}:change-plan"
+        return await self._read(Subscription, "POST", path, body={"plan_id": plan_id})
+
+    async def cancel(self, subscription_id: str) -> Subscription:
+        """An active subscription ends at the end of this month. Cancelling twice changes nothing."""
+        return await self._read(Subscription, "POST", f"/subscriptions/{subscription_id}:cancel")
+
+    async def update_subscription(self, subscription_id: str, patch: Json) -> Subscription:
+        """The spend limit and the automatic top-up, as a JSON merge patch (RFC 7396)."""
+        return await self._read(
+            Subscription,
+            "PATCH",
+            f"/subscriptions/{subscription_id}",
+            body=patch,
+            content_type="application/merge-patch+json",
+        )
+
+    async def ledger(self, subscription_id: str) -> list[LedgerEntry]:
+        """Every change to the balance, oldest first, up to LEDGER_PAGES pages."""
+        entries: list[LedgerEntry] = []
+        cursor: str | None = None
+        for _ in range(LEDGER_PAGES):
+            params = {"limit": "100"} | ({"cursor": cursor} if cursor else {})
+            path = f"/subscriptions/{subscription_id}/ledger-entries"
+            data, _ = await self.call("GET", path, params=params)
+            page = LedgerPage.model_validate(data)
+            entries.extend(page.items)
+            if not page.next_cursor:
+                break
+            cursor = page.next_cursor
+        return entries
+
+    async def usage_counters(self, subscription_id: str, period: str) -> list[UsageCounter]:
+        """This month's use of each credential of the subscription."""
+        counters: list[UsageCounter] = []
+        cursor: str | None = None
+        while True:
+            params = {
+                "filter[subscription_id]": subscription_id,
+                "filter[period]": period,
+                "limit": "100",
+            } | ({"cursor": cursor} if cursor else {})
+            data, _ = await self.call("GET", "/usage-counters", params=params)
+            page = UsageCounterPage.model_validate(data)
+            counters.extend(page.items)
+            if not page.next_cursor:
+                return counters
+            cursor = page.next_cursor
 
     async def pay(self, subscription_id: str, consent_ref: str, key: str) -> Payment:
         # The colon is part of the path, as the contract writes it. Not encoded.

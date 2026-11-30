@@ -44,7 +44,7 @@ async def test_the_free_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> N
     assert keelie.subscriptions[sid].status == "active"
 
     page = await client.get(f"/subscriptions/{sid}/credentials")
-    assert "You have no credentials yet" in page.text
+    assert "No credentials yet" in page.text
     form = {"csrf": csrf_of(page.text), "n": field_of(page.text, "n")}
 
     made = await client.post(f"/subscriptions/{sid}/credentials", data=form)

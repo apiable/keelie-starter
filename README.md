@@ -50,7 +50,9 @@ credential. Each of the three demo plans shows one way to sell:
    your product id.
 4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `SCOPE_WORDS`. Set
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
-   `API_BASE_URL` to the address where it does answer.
+   `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
+   call answers (the home page shows it), `CREDIT_WORDS` to what one credit buys, such as
+   "1 credit = 1 API call", and `DOCS_URL` if your API has a docs page.
 5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
 6. Run it behind https: `uv run uvicorn keelie_starter.asgi:app --host 0.0.0.0 --port 8000`.
 

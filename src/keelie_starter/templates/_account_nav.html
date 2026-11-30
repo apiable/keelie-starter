@@ -1,0 +1,17 @@
+{# The head and tabs of one subscription's pages. Needs `subscription`, `plan`, `tab`. #}
+{% set s = subscription %}
+<div class="account-head">
+  <div>
+    <div class="crumb"><a href="/">Account</a> / {{ plan.name }}</div>
+    <h1>{{ plan.name }} {% include "_status.html" %}</h1>
+  </div>
+  <div class="actions">
+    {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
+    {% if s.status == 'active' and plan.pricing.credit_packs %}<a class="button secondary" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% endif %}
+  </div>
+</div>
+<nav class="tabs" aria-label="Your plan">
+  {% for key, label, path in [('overview', 'Overview', ''), ('usage', 'Usage', '/usage'), ('credentials', 'Credentials', '/credentials'), ('billing', 'Billing', '/billing'), ('plan', 'Plan', '/plan')] %}
+  <a href="/subscriptions/{{ s.id }}{{ path }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

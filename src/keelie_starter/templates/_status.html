@@ -1,0 +1,1 @@
+{% if subscription.status == 'active' and subscription.cancel_at_period_end %}<span class="status ending">Ends this month</span>{% else %}<span class="status {{ subscription.status }}">{{ subscription.status.replace('_', ' ') }}</span>{% endif %}

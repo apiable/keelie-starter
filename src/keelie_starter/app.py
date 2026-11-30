@@ -12,12 +12,13 @@ Keelie's consumer-site guide, prompts 00 to 05:
 - A payment is done when Keelie says so, after Stripe's webhook. The site never marks it paid.
 """
 
+import hashlib
 import logging
 import secrets
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
@@ -31,10 +32,10 @@ from fastapi.templating import Jinja2Templates
 
 from keelie_starter import display
 from keelie_starter.config import Settings
-from keelie_starter.db import Database, Session, SubscriptionLink, User
+from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLink, User
 from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, action_key
-from keelie_starter.models import Payment, Plan, Subscription
+from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
@@ -76,8 +77,13 @@ def create_app(
         money=display.money,
         credits_text=display.credits_text,
         per_credit=display.per_credit,
+        price=display.price,
+        month_text=display.month_text,
+        date_text=display.date_text,
         settings=settings,
         repo_url=REPO_URL,
+        # A new stylesheet gets a new address, so no browser keeps the old one.
+        css_version=hashlib.sha256((HERE / "static" / "site.css").read_bytes()).hexdigest()[:10],
     )
     org_id = DEMO_ORG_ID if settings.demo else settings.keelie_org_id
     product_id = DEMO_PRODUCT_ID if settings.demo else settings.keelie_product_id
@@ -224,6 +230,25 @@ def create_app(
             return f"/subscriptions/{sid}/top-up"
         return f"/subscriptions/{sid}"
 
+    async def synced(user: User, link: SubscriptionLink) -> tuple[Subscription, Plan]:
+        """The subscription and its plan as Keelie has them now.
+
+        A plan change takes effect at the start of a month, inside Keelie. The site's own record
+        follows it here, so the plans page knows which plan is the user's.
+        """
+        subscription = await keelie.get_subscription(link.subscription_id)
+        if subscription.plan_id != link.plan_id:
+            db.set_plan(user.id, link.subscription_id, subscription.plan_id)
+        return subscription, await keelie.get_plan(subscription.plan_id)
+
+    async def account_area(
+        request: Request, subscription_id: str
+    ) -> tuple[User, Subscription, Plan]:
+        user = current_user(request)
+        link = owned(user, subscription_id)
+        subscription, plan = await synced(user, link)
+        return user, subscription, plan
+
     # Home, signup and login.
 
     @app.get("/health", include_in_schema=False)
@@ -235,14 +260,23 @@ def create_app(
         session: Session = request.state.session
         user = db.user(session.user_id) if session.user_id else None
         if user is None:
-            return page(request, "home.html", plans=await published_plans())
+            return page(
+                request, "home.html", plans=await published_plans(), api_url=await api_url()
+            )
         subject_id = await ensure_subject(user)
         rows = []
         for link in db.subscriptions(user.id):
-            subscription = await keelie.get_subscription(link.subscription_id)
-            plan = await keelie.get_plan(link.plan_id)
+            subscription, plan = await synced(user, link)
             rows.append({"subscription": subscription, "plan": plan})
         return page(request, "dashboard.html", subject_id=subject_id, rows=rows)
+
+    async def api_url() -> str:
+        """The API's address for the home page: the audience its tokens carry."""
+        try:
+            return (await keelie.token_info(org_id, product_id)).resource
+        except KeelieError as error:
+            log.warning("no API address for the home page: %s", error.code)
+            return settings.api_base_url.rstrip("/")
 
     @app.get("/terms", response_class=HTMLResponse)
     async def terms(request: Request) -> Response:
@@ -357,11 +391,222 @@ def create_app(
 
     @app.get("/subscriptions/{subscription_id}", response_class=HTMLResponse)
     async def subscription_page(request: Request, subscription_id: str) -> Response:
-        user = current_user(request)
-        link = owned(user, subscription_id)
-        subscription = await keelie.get_subscription(subscription_id)
-        plan = await keelie.get_plan(link.plan_id)
-        return page(request, "subscription.html", subscription=subscription, plan=plan)
+        _, subscription, plan = await account_area(request, subscription_id)
+        pending = (
+            await keelie.get_plan(subscription.pending_plan_id)
+            if subscription.pending_plan_id
+            else None
+        )
+        return page(
+            request,
+            "subscription.html",
+            tab="overview",
+            subscription=subscription,
+            plan=plan,
+            pending=pending,
+        )
+
+    # Usage: the ledger, read from Keelie.
+
+    @app.get("/subscriptions/{subscription_id}/usage", response_class=HTMLResponse)
+    async def usage_page(request: Request, subscription_id: str) -> Response:
+        _, subscription, plan = await account_area(request, subscription_id)
+        entries = await keelie.ledger(subscription_id)
+        month = datetime.now(UTC).strftime("%Y-%m")
+        counters = await keelie.usage_counters(subscription_id, month)
+        return page(
+            request,
+            "usage.html",
+            tab="usage",
+            subscription=subscription,
+            plan=plan,
+            days=daily_use(entries),
+            activity=activity(entries),
+            counters=counters,
+            month=month,
+        )
+
+    # Billing: payments, the monthly limit, the automatic top-up and the billing details.
+
+    @app.get("/subscriptions/{subscription_id}/billing", response_class=HTMLResponse)
+    async def billing_page(request: Request, subscription_id: str) -> Response:
+        user, subscription, plan = await account_area(request, subscription_id)
+        return await billing(request, user, subscription, plan)
+
+    async def billing(
+        request: Request,
+        user: User,
+        subscription: Subscription,
+        plan: Plan,
+        status_code: int = 200,
+        **context: object,
+    ) -> Response:
+        packs = {pack.credits: pack.price for pack in plan.pricing.credit_packs}
+        payments = [
+            {"entry": entry, "price": packs.get(int(Decimal(entry.amount)))}
+            for entry in reversed(await keelie.ledger(subscription.id))
+            if entry.entry_type == "topup"
+        ]
+        return page(
+            request,
+            "billing.html",
+            status_code,
+            tab="billing",
+            subscription=subscription,
+            plan=plan,
+            payments=payments,
+            **({"details": db.billing_details(user.id)} | context),
+        )
+
+    @app.post("/subscriptions/{subscription_id}/limit")
+    async def set_limit(
+        request: Request,
+        subscription_id: str,
+        csrf: str = Form(),
+        spend_cap: str = Form(""),
+        alert_percent: int = Form(80),
+    ) -> Response:
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        cap = spend_cap.replace(",", "").replace(" ", "")
+        if (cap and not cap.isdigit()) or not 1 <= alert_percent <= 99:
+            error = "Use a whole number of credits, or leave it empty for no limit."
+            return await billing(request, user, subscription, plan, 422, limit_error=error)
+        await keelie.update_subscription(
+            subscription_id,
+            {"spend_cap": cap or None, "spend_alert_percent": alert_percent},
+        )
+        return RedirectResponse(f"/subscriptions/{subscription_id}/billing#limit", status_code=303)
+
+    @app.post("/subscriptions/{subscription_id}/auto-top-up")
+    async def set_auto_top_up(
+        request: Request,
+        subscription_id: str,
+        csrf: str = Form(),
+        turn: str = Form(),
+        threshold: int = Form(0),
+        pack: int = Form(0),
+        agree: str = Form(""),
+    ) -> Response:
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        back = RedirectResponse(
+            f"/subscriptions/{subscription_id}/billing#auto-top-up", status_code=303
+        )
+        if turn == "off":
+            await keelie.update_subscription(subscription_id, {"auto_reload": None})
+            return back
+        if pack not in {p.credits for p in plan.pricing.credit_packs} or threshold < 0:
+            raise NotYours
+        if agree != settings.terms_version:
+            error = "Tick the box to agree to automatic charges."
+            return await billing(request, user, subscription, plan, 422, auto_error=error)
+        db.add_consent(subscription_id, f"auto-top-up:{settings.terms_version}")
+        wanted: dict[str, object] = {
+            "threshold": threshold,
+            "pack": pack,
+            "consent_ref": settings.terms_version,
+        }
+        try:
+            await keelie.update_subscription(subscription_id, {"auto_reload": wanted})
+        except KeelieError as error:
+            if error.code in {"auto-reload-not-ready", "pack-not-sold"}:
+                return await billing(
+                    request, user, subscription, plan, 409, auto_error=error.detail
+                )
+            raise
+        return back
+
+    @app.post("/subscriptions/{subscription_id}/billing-details")
+    async def set_billing_details(
+        request: Request,
+        subscription_id: str,
+        csrf: str = Form(),
+        company: str = Form(""),
+        address: str = Form(""),
+        country: str = Form(""),
+        vat_id: str = Form(""),
+    ) -> Response:
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        details = BillingDetails(
+            company=company.strip()[:200],
+            address=address.strip()[:500],
+            country=country.strip().upper()[:3],
+            vat_id=vat_id.replace(" ", "").upper()[:20],
+        )
+        if details.country and not (
+            details.country.isascii() and details.country.isalpha() and len(details.country) == 2
+        ):
+            error = "Use the two-letter country code, such as FI or DE."
+            return await billing(
+                request, user, subscription, plan, 422, details_error=error, details=details
+            )
+        db.set_billing_details(user.id, details)
+        return RedirectResponse(
+            f"/subscriptions/{subscription_id}/billing?saved=1#details", status_code=303
+        )
+
+    # The plan: change it from next month, or cancel at the end of this one.
+
+    @app.get("/subscriptions/{subscription_id}/plan", response_class=HTMLResponse)
+    async def plan_page(request: Request, subscription_id: str) -> Response:
+        user, subscription, plan = await account_area(request, subscription_id)
+        return await plan_view(request, user, subscription, plan)
+
+    async def plan_view(
+        request: Request,
+        user: User,
+        subscription: Subscription,
+        plan: Plan,
+        status_code: int = 200,
+        error: str | None = None,
+    ) -> Response:
+        others = [
+            p for p in await published_plans() if p.id != plan.id and p.currency == plan.currency
+        ]
+        return page(
+            request,
+            "plan.html",
+            status_code,
+            tab="plan",
+            subscription=subscription,
+            plan=plan,
+            others=others,
+            pending_id=subscription.pending_plan_id,
+            next_month=display.month_text(next_month()),
+            error=error,
+        )
+
+    @app.post("/subscriptions/{subscription_id}/change-plan")
+    async def change_plan(
+        request: Request, subscription_id: str, csrf: str = Form(), plan_id: str = Form()
+    ) -> Response:
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        allowed = {p.id for p in await published_plans() if p.currency == plan.currency}
+        if plan_id != plan.id and plan_id not in allowed:
+            raise NotYours
+        try:
+            await keelie.change_plan(subscription_id, plan_id)
+        except KeelieError as error:
+            if error.code in {
+                "subscription-not-active",
+                "entity-conflict",
+                "plan-change-not-allowed",
+            }:
+                return await plan_view(request, user, subscription, plan, 409, error.detail)
+            raise
+        log.info("plan change for %s: %s", subscription_id, plan_id)
+        return RedirectResponse(f"/subscriptions/{subscription_id}/plan", status_code=303)
+
+    @app.post("/subscriptions/{subscription_id}/cancel")
+    async def cancel(request: Request, subscription_id: str, csrf: str = Form()) -> Response:
+        check_csrf(request, csrf)
+        await account_area(request, subscription_id)
+        await keelie.cancel(subscription_id)
+        log.info("cancel for %s", subscription_id)
+        return RedirectResponse(f"/subscriptions/{subscription_id}/plan", status_code=303)
 
     # Payment: the monthly fee and packs (prompt 04).
 
@@ -418,7 +663,7 @@ def create_app(
         subscription = await keelie.get_subscription(subscription_id)
         plan = await keelie.get_plan(link.plan_id)
         n = db.top_up_count(subscription_id)
-        return page(request, "top_up.html", subscription=subscription, plan=plan, n=n)
+        return page(request, "top_up.html", tab="", subscription=subscription, plan=plan, n=n)
 
     @app.post("/subscriptions/{subscription_id}/top-up")
     async def top_up(
@@ -538,9 +783,7 @@ def create_app(
 
     @app.get("/subscriptions/{subscription_id}/credentials", response_class=HTMLResponse)
     async def credentials_page(request: Request, subscription_id: str) -> Response:
-        user = current_user(request)
-        owned(user, subscription_id)
-        subscription = await keelie.get_subscription(subscription_id)
+        user, subscription, plan = await account_area(request, subscription_id)
         credentials = [
             await keelie.get_credential(link.id)
             for link in db.credentials(user.id, subscription_id)
@@ -548,7 +791,9 @@ def create_app(
         return page(
             request,
             "credentials.html",
+            tab="credentials",
             subscription=subscription,
+            plan=plan,
             credentials=credentials,
             n=db.credential_count(subscription_id),
             token=await keelie.token_info(org_id, product_id),
@@ -603,3 +848,63 @@ def create_app(
         )
 
     return app
+
+
+def next_month() -> str:
+    now = datetime.now(UTC)
+    return f"{now.year + 1}-01" if now.month == 12 else f"{now.year}-{now.month + 1:02d}"
+
+
+def daily_use(entries: list[LedgerEntry], days: int = 30) -> list[dict[str, object]]:
+    """Credits used on each of the last `days` UTC days, oldest first, for the bar chart."""
+    today = datetime.now(UTC).date()
+    used: dict[str, Decimal] = {}
+    for entry in entries:
+        if entry.entry_type == "burn":
+            day = entry.created_at[:10]
+            used[day] = used.get(day, Decimal(0)) - Decimal(entry.amount)
+    rows: list[dict[str, object]] = []
+    top = max(used.values(), default=Decimal(0))
+    for back in range(days - 1, -1, -1):
+        day = (today - timedelta(days=back)).isoformat()
+        amount = used.get(day, Decimal(0))
+        share = int(amount * 100 / top) if top > 0 else 0
+        rows.append({"day": day, "credits": amount, "share": max(share, 2 if amount else 0)})
+    return rows
+
+
+def activity(entries: list[LedgerEntry], limit: int = 60) -> list[dict[str, object]]:
+    """The ledger, newest first, with each day's use on one line rather than one per call."""
+    rows: list[dict[str, object]] = []
+    for entry in reversed(entries):
+        if entry.entry_type == "burn":
+            day = entry.created_at[:10]
+            last = rows[-1] if rows else None
+            if last and last["type"] == "burn" and last["day"] == day:
+                last["amount"] = Decimal(str(last["amount"])) + Decimal(entry.amount)
+                last["calls"] = int(str(last["calls"])) + 1
+                continue
+            rows.append(
+                {
+                    "type": "burn",
+                    "day": day,
+                    "amount": Decimal(entry.amount),
+                    "calls": 1,
+                    "balance_after": entry.balance_after,
+                    "created_at": entry.created_at,
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "type": entry.entry_type,
+                    "day": entry.created_at[:10],
+                    "amount": Decimal(entry.amount),
+                    "calls": 0,
+                    "balance_after": entry.balance_after,
+                    "created_at": entry.created_at,
+                }
+            )
+        if len(rows) >= limit:
+            break
+    return rows

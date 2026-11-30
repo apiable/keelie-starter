@@ -1,27 +1,38 @@
 {% extends "base.html" %}
 {% block title %}Your account{% endblock %}
 {% block content %}
-<h1>Hello, {{ user.display_name }}</h1>
+<div class="account-head">
+  <div><div class="crumb">Account</div><h1>Hello, {{ user.display_name }}</h1></div>
+  <div class="actions"><a class="button secondary" href="/plans">See all plans</a></div>
+</div>
 {% if not subject_id %}
   <div class="notice">We're still setting up your account. Reload this page in a minute.</div>
 {% endif %}
 {% if rows %}
   <div class="grid">
   {% for row in rows %}
-  {% set s = row.subscription %}
+  {% set subscription = row.subscription %}{% set s = subscription %}{% set plan = row.plan %}
   <div class="card">
-    <h2>{{ row.plan.name }} <span class="status {{ s.status }}">{{ s.status.replace('_', ' ') }}</span></h2>
-    <p class="balance"><strong>{{ credits_text(s.credit_balance) }}</strong> credits</p>
+    <div class="card-head"><h2>{{ plan.name }}</h2>{% include "_status.html" %}</div>
+    <div class="stat-grid">
+      <div><div class="small muted">Balance</div><div class="price" style="font-size:1.6rem">{{ credits_text(s.credit_balance) }}</div><div class="fine">credits</div></div>
+      <div><div class="small muted">Used this month</div><div class="price" style="font-size:1.6rem">{{ credits_text(s.spent_this_month) }}</div><div class="fine">credits</div></div>
+    </div>
+    {% if s.status == 'past_due' %}<div class="notice" style="margin-top:16px">This month isn't paid yet. Your code can't get tokens until it is.</div>{% endif %}
+    {% if s.spend_alert_reached %}<div class="notice" style="margin-top:16px">You're close to your monthly limit.</div>{% endif %}
     <div class="actions push">
       {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
-      {% if s.status == 'active' %}<a class="button" href="/subscriptions/{{ s.id }}/credentials">Credentials</a>{% endif %}
-      <a class="button secondary" href="/subscriptions/{{ s.id }}">Details</a>
+      <a class="button {% if s.status == 'past_due' %}secondary{% endif %}" href="/subscriptions/{{ s.id }}">Open</a>
+      {% if s.status == 'active' %}<a class="button secondary" href="/subscriptions/{{ s.id }}/credentials">Credentials</a>{% endif %}
     </div>
   </div>
   {% endfor %}
   </div>
-  <p><a href="/plans">See all plans</a></p>
 {% else %}
-  <div class="card"><p>You're not on a plan yet.</p><p><a class="button" href="/plans">Choose a plan</a></p></div>
+  <div class="card narrow" style="text-align:center">
+    <h2>You're not on a plan yet</h2>
+    <p class="muted">Choose one to make a credential and start calling {{ settings.site_name }}.</p>
+    <p><a class="button" href="/plans">Choose a plan</a></p>
+  </div>
 {% endif %}
 {% endblock %}

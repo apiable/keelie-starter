@@ -1,29 +1,72 @@
 {% extends "base.html" %}
 {% block title %}{{ plan.name }}{% endblock %}
 {% block content %}
+{% include "_account_nav.html" %}
 {% set s = subscription %}
-<div class="card">
-  <h1>{{ plan.name }} <span class="status {{ s.status }}">{{ s.status.replace('_', ' ') }}</span></h1>
-  <p class="balance">Balance: <strong>{{ credits_text(s.credit_balance) }}</strong> credits</p>
-  {% if s.paid_period %}<p class="small muted">Paid up to: {{ s.paid_period }}</p>{% endif %}
-  <p class="small">What you can do:</p>
-  <ul class="tight small">{% for scope in s.scopes %}<li>{{ settings.scope_words.get(scope, scope) }}</li>{% endfor %}</ul>
-
-  {% if s.status == 'active' %}
-    <div class="actions">
-      <a class="button" href="/subscriptions/{{ s.id }}/credentials">Credentials</a>
-      {% if plan.pricing.credit_packs %}<a class="button secondary" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% endif %}
-    </div>
-  {% elif s.status == 'past_due' %}
-    <div class="notice">This month isn't paid yet. You can't call the API until it is.</div>
-    <p><a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a></p>
+<div class="stack">
+  {% if s.status == 'past_due' %}
+    <div class="notice"><strong>This month isn't paid yet.</strong> Your code can't get tokens until it is. <a href="/subscriptions/{{ s.id }}/pay">Pay now</a>.</div>
   {% elif s.status == 'pending' %}
-    <div class="notice">We are reviewing your request. We'll let you know.</div>
+    <div class="info">We're reviewing your request, and we'll let you know.</div>
   {% elif s.status == 'suspended' %}
     <div class="error">This plan is suspended. Please contact us.</div>
-  {% else %}
-    <div class="error">This plan has ended.</div>
+  {% elif s.status == 'canceled' %}
+    <div class="error">This plan has ended. <a href="/plans">Choose a plan</a> to start again.</div>
   {% endif %}
+  {% if s.cancel_at_period_end and s.status == 'active' %}
+    <div class="notice">This plan ends at the end of this month. You can use your credits until then.</div>
+  {% elif pending %}
+    <div class="info">You move to <strong>{{ pending.name }}</strong> at the start of next month. <a href="/subscriptions/{{ s.id }}/plan">Change that</a>.</div>
+  {% endif %}
+  {% if s.spend_alert_reached %}
+    <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your monthly limit. At the limit, your code gets no new tokens until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+  {% endif %}
+
+  <div class="stat-grid">
+    <div class="stat">
+      <div class="label">Balance</div>
+      <div class="value">{{ credits_text(s.credit_balance) }}</div>
+      <div class="note">credits to use. {{ settings.credit_words }}.</div>
+    </div>
+    <div class="stat">
+      <div class="label">Used this month</div>
+      <div class="value">{{ credits_text(s.spent_this_month) }}</div>
+      {% if s.spend_cap is not none %}
+        {% set cap = s.spend_cap | float %}
+        {% set used = s.spent_this_month | float %}
+        <div class="note">of a {{ credits_text(s.spend_cap) }} credit monthly limit</div>
+        <div class="meter {% if s.spend_alert_reached %}warn{% endif %}"><span style="width: {{ [100, (used * 100 / cap) if cap else 100] | min }}%"></span></div>
+      {% else %}
+        <div class="note">No monthly limit. <a href="/subscriptions/{{ s.id }}/billing#limit">Set one</a></div>
+      {% endif %}
+    </div>
+    <div class="stat">
+      <div class="label">Plan</div>
+      <div class="value" style="font-size:1.1rem;margin-top:6px">{% if plan.pricing.fee %}{{ price(plan.pricing.fee, plan.currency) }} a {{ plan.pricing.period }}{% elif plan.pricing.credits_per_period %}Free{% else %}Pay as you go{% endif %}</div>
+      <div class="note">
+        {% if plan.pricing.credits_per_period %}{{ credits_text(plan.pricing.credits_per_period) }} credits each {{ plan.pricing.period }}.{% endif %}
+        {% if s.paid_period %}Paid through {{ month_text(s.paid_period) }}.{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h2>Get started</h2>
+      <ol class="steps small">
+        <li><strong>Make a credential.</strong> It's a client ID and a secret for your code. <a href="/subscriptions/{{ s.id }}/credentials">Go to credentials</a></li>
+        <li><strong>Get a token and call the API.</strong> The credentials page has the commands, ready to copy.</li>
+        <li><strong>Watch your use.</strong> Every call shows on the <a href="/subscriptions/{{ s.id }}/usage">Usage</a> tab.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>What this plan lets you do</h2>
+      <ul class="checks small">{% for scope in s.scopes %}<li>{{ settings.scope_words.get(scope, scope) }}</li>{% endfor %}</ul>
+      <div class="push actions">
+        {% if s.status == 'active' and plan.pricing.credit_packs %}<a class="button" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% endif %}
+        <a class="button secondary" href="/subscriptions/{{ s.id }}/plan">Change plan</a>
+      </div>
+    </div>
+  </div>
 </div>
-<p><a href="/">Back to your account</a></p>
 {% endblock %}

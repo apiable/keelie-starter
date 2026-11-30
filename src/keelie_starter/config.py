@@ -48,8 +48,28 @@ class Settings(BaseSettings):
         "sun:read": "Read sunrise, sunset and day length for any place and date",
     }
 
-    # An example call for the "how to use" box: a path on your API, after its address.
+    # What one credit buys, in your customers' words. Shown next to every price.
+    credit_words: str = "1 credit = 1 API call"
+
+    # Your API's documentation, if it has a page of its own. Empty hides the link.
+    docs_url: str = ""
+
+    # An example call for the home page and the "how to use" box: a path on your API.
     api_example_path: str = "/sun?lat=60.17&lon=24.94"
+
+    # What that call answers, shown on the home page. Empty hides it.
+    api_example_response: str = (
+        "{\n"
+        '  "date": "2026-12-21",\n'
+        '  "latitude": 60.17,\n'
+        '  "longitude": 24.94,\n'
+        '  "sunrise": "2026-12-21T07:23:27Z",\n'
+        '  "sunset": "2026-12-21T13:12:40Z",\n'
+        '  "solar_noon": "2026-12-21T10:18:04Z",\n'
+        '  "day_length_seconds": 20953,\n'
+        '  "polar": null\n'
+        "}"
+    )
 
     # Where the example call goes. Leave it empty when your API answers at the token's audience.
     # Set it when it does not, such as an API that runs on your own machine.

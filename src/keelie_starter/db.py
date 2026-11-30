@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS credentials (
     client_id TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS billing_details (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    company TEXT NOT NULL,
+    address TEXT NOT NULL,
+    country TEXT NOT NULL,
+    vat_id TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 SESSION_SECONDS = 8 * 3600
@@ -95,6 +103,16 @@ class TopUp:
     n: int
     credits: int
     balance_before: str
+
+
+@dataclass(frozen=True)
+class BillingDetails:
+    """Who the invoice is for. Kept by the site for its own invoices, and for tax on payments."""
+
+    company: str = ""
+    address: str = ""
+    country: str = ""
+    vat_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -222,6 +240,45 @@ class Database:
                 (user_id, subscription_id),
             ).fetchone()
         return _link(row) if row else None
+
+    def set_plan(self, user_id: str, subscription_id: str, plan_id: str) -> None:
+        """Keelie moved the subscription to another plan, at the start of a month."""
+        with self.connect() as db:
+            db.execute(
+                "UPDATE OR IGNORE subscriptions SET plan_id = ?"
+                " WHERE user_id = ? AND subscription_id = ?",
+                (plan_id, user_id, subscription_id),
+            )
+
+    # Billing details, one set for each user.
+
+    def billing_details(self, user_id: str) -> BillingDetails:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM billing_details WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        if row is None:
+            return BillingDetails()
+        return BillingDetails(row["company"], row["address"], row["country"], row["vat_id"])
+
+    def set_billing_details(self, user_id: str, details: BillingDetails) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO billing_details"
+                " (user_id, company, address, country, vat_id, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (user_id) DO UPDATE SET company = excluded.company,"
+                " address = excluded.address, country = excluded.country,"
+                " vat_id = excluded.vat_id, updated_at = excluded.updated_at",
+                (
+                    user_id,
+                    details.company,
+                    details.address,
+                    details.country,
+                    details.vat_id,
+                    time.time(),
+                ),
+            )
 
     def add_consent(self, subscription_id: str, consent_ref: str) -> None:
         with self.connect() as db:

@@ -1,29 +1,78 @@
 {% extends "base.html" %}
-{% block title %}Welcome{% endblock %}
-{% block content %}
-<section class="hero">
-  <h1>{{ settings.site_name }}</h1>
-  <p>{{ settings.site_tagline }}</p>
-  <div class="actions">
-    <a class="button" href="/signup">Get a credential</a>
-    <a class="button secondary" href="/login">Log in</a>
+{% block title %}{{ settings.site_tagline }}{% endblock %}
+{% block main %}
+{% set free = plans | selectattr('pricing.fee', 'equalto', 0) | list %}
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <span class="eyebrow">An API you can start on today</span>
+      <h1>{{ settings.site_tagline }}</h1>
+      <p class="lead">{{ settings.site_name }} answers over plain HTTPS with JSON. Sign up, choose a plan and make a credential: your code can call it in minutes.</p>
+      <div class="actions">
+        <a class="button" href="/signup">{% if free %}Start free{% else %}Get started{% endif %}</a>
+        <a class="button secondary" href="#pricing">See pricing</a>
+        {% if settings.docs_url %}<a class="button secondary" href="{{ settings.docs_url }}">Read the docs</a>{% endif %}
+      </div>
+    </div>
+    <div>
+      <div class="code">
+        <div class="code-head"><span>Request</span></div>
+        <pre>curl "{{ api_url or 'https://api.example.com' }}{{ settings.api_example_path }}" \
+  -H "Authorization: Bearer $TOKEN"</pre>
+      </div>
+      {% if settings.api_example_response %}
+      <div class="code">
+        <div class="code-head"><span>Answer</span><span>200 OK · application/json</span></div>
+        <pre>{{ settings.api_example_response }}</pre>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="band">
+  <div class="wrap">
+    <div class="band-head">
+      <p class="section-title">How it works</p>
+      <h2>From sign-up to your first call in three steps</h2>
+    </div>
+    <div class="how">
+      <div><div class="n">1</div><h3>Choose a plan</h3><p class="muted">Start free, pay monthly, or buy credits only when you need them. {{ settings.credit_words }}.</p></div>
+      <div><div class="n">2</div><h3>Make a credential</h3><p class="muted">A client ID and a secret for your code. Your code swaps them for a short-lived token.</p></div>
+      <div><div class="n">3</div><h3>Call the API</h3><p class="muted">Send the token with each request. Your balance and use are on your account page.</p></div>
+    </div>
   </div>
 </section>
+
 {% if plans %}
-<h2>Plans</h2>
-<div class="grid">
-  {% for plan in plans %}
-  {% set p = plan.pricing %}
-  <div class="card">
-    <h2>{{ plan.name }}</h2>
-    {% include "_price.html" %}
-    {% if p.credits_per_period %}
-    <p class="small muted">{{ credits_text(p.credits_per_period) }} credits each {{ p.period }}{% if p.credit_packs %}, and packs when you need more{% endif %}.</p>
-    {% else %}
-    <p class="small muted">Buy credits in packs, when you need them.</p>
-    {% endif %}
+<section class="band" id="pricing">
+  <div class="wrap">
+    <div class="band-head">
+      <p class="section-title">Pricing</p>
+      <h2>Pay for what you use</h2>
+      <p class="muted">{{ settings.credit_words }}. Change plan or cancel from your account at any time.</p>
+    </div>
+    <div class="grid">
+      {% for plan in plans %}
+      <div class="card {% if plan.pricing.fee %}featured{% endif %}">
+        {% include "_plan_card.html" %}
+        <div class="push"><a class="button {% if not plan.pricing.fee %}secondary{% endif %} wide" href="/signup">Choose {{ plan.name }}</a></div>
+      </div>
+      {% endfor %}
+    </div>
   </div>
-  {% endfor %}
-</div>
+</section>
 {% endif %}
+
+<section class="band">
+  <div class="wrap">
+    <div class="band-head"><p class="section-title">Questions</p><h2>Good to know</h2></div>
+    <div class="faq">
+      <div><h3>What is a credit?</h3><p class="muted">{{ settings.credit_words }}. Your plan's credits arrive at the start of each month, and packs add more straight away.</p></div>
+      <div><h3>How do I pay?</h3><p class="muted">By card, through Stripe. We never see your card number.</p></div>
+      <div><h3>Can I change plans?</h3><p class="muted">Yes. A new plan starts at the start of next month. If you cancel, your plan runs to the end of this month.</p></div>
+      <div><h3>Can I cap what I spend?</h3><p class="muted">Yes. Set a monthly limit on your billing page, and we stop new tokens when you reach it.</p></div>
+    </div>
+  </div>
+</section>
 {% endblock %}

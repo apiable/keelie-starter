@@ -1,0 +1,14 @@
+{# A plan on the home page and the plans page. Needs `plan`; the caller adds the button. #}
+{% set p = plan.pricing %}
+<h3>{{ plan.name }}</h3>
+{% include "_price.html" %}
+<hr style="margin:16px 0">
+<ul class="checks small">
+  {% if p.credit_packs %}
+    {% for pack in p.credit_packs | sort(attribute='credits') %}
+    <li>{{ credits_text(pack.credits) }} more credits for {{ price(pack.price, plan.currency) }} <span class="muted">({{ per_credit(pack.price, pack.credits, plan.currency) }} each)</span></li>
+    {% endfor %}
+  {% endif %}
+  {% for s in plan.scopes %}<li>{{ settings.scope_words.get(s.scope, s.scope) }}</li>{% endfor %}
+  {% if p.fee %}<li>Change or cancel any month</li>{% endif %}
+</ul>

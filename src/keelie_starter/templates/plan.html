@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Plan · {{ plan.name }}{% endblock %}
+{% block content %}
+{% include "_account_nav.html" %}
+{% set s = subscription %}
+<div class="stack">
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  {% if s.cancel_at_period_end and s.status == 'active' %}
+    <div class="notice"><strong>Your plan ends at the end of this month.</strong> You can use your credits until then.</div>
+  {% elif pending_id %}
+    {% set pending = (others | selectattr('id', 'equalto', pending_id) | first) %}
+    <div class="info">
+      <div class="spread">
+        <span>You move to <strong>{{ pending.name if pending else 'another plan' }}</strong> on 1 {{ next_month }}.</span>
+        <form method="post" action="/subscriptions/{{ s.id }}/change-plan" data-once>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="plan_id" value="{{ plan.id }}">
+          <button class="secondary small" type="submit">Stay on {{ plan.name }}</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+
+  <div>
+    <p class="section-title">Your plan</p>
+    <div class="grid">
+      <div class="card featured">{% include "_plan_card.html" %}</div>
+    </div>
+  </div>
+
+  {% if others and s.status == 'active' and not s.cancel_at_period_end %}
+  <div>
+    <p class="section-title">Move to another plan</p>
+    <p class="small muted">A new plan starts on 1 {{ next_month }}. Until then, you keep {{ plan.name }} and your balance.</p>
+    <div class="grid">
+      {% for other in others %}
+      {% set plan = other %}
+      <div class="card {% if other.id == pending_id %}featured{% endif %}">
+        {% include "_plan_card.html" %}
+        <div class="push">
+          {% if other.id == pending_id %}
+            <span class="status pending">Starts 1 {{ next_month }}</span>
+          {% else %}
+          <form method="post" action="/subscriptions/{{ s.id }}/change-plan" data-once>
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="plan_id" value="{{ other.id }}">
+            <button class="secondary wide" type="submit">Move to {{ other.name }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% elif s.status == 'past_due' %}
+    <div class="notice">Pay this month first, then you can change plan. <a href="/subscriptions/{{ s.id }}/pay">Pay now</a>.</div>
+  {% endif %}
+
+  {% if s.status != 'canceled' and not s.cancel_at_period_end %}
+  <div class="card">
+    <h2>Cancel</h2>
+    {% if s.status == 'active' %}
+      <p class="small muted">Your plan runs to the end of this month, and then stops. There's no refund for the month. Your credentials stop working when the plan ends.</p>
+    {% else %}
+      <p class="small muted">Your plan isn't active, so it ends straight away.</p>
+    {% endif %}
+    <form method="post" action="/subscriptions/{{ s.id }}/cancel" data-once onsubmit='return confirm({{ ("Cancel " ~ plan.name ~ "? This can’t be undone.") | tojson }});'>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="danger" type="submit">Cancel {{ plan.name }}</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
