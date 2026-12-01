@@ -34,6 +34,21 @@ The SDK needs https for your API and for the issuer. Test against a hosted Keeli
 
 After a change to the route, run `uv run python export_openapi.py` and commit `openapi.json`.
 
+## Test limits fast
+
+Each good call costs `CREDITS_PER_CALL` credits, 1 unless set. A Provider sets the price of a call
+in its own code, in the number it hands the SDK, and Keelie takes that off the balance. On a test
+copy, set it high, such as `CREDITS_PER_CALL=1000`, and a 100,000-credit pack lasts 100 calls.
+Then make the calls with a credential from the site:
+
+```bash
+CLIENT_ID=... CLIENT_SECRET=... TOKEN_URL=... API_URL=http://127.0.0.1:8090 \
+  uv run python test_calls.py 85
+```
+
+It reaches a monthly limit, the warning, an automatic top-up or an empty balance in seconds. The
+SDK reports use in batches, so the site can take a minute to show it.
+
 ## Check it
 
 ```bash

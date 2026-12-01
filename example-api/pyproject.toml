@@ -28,6 +28,8 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+# A command-line script: it prints what it did.
+"test_calls.py" = ["T201"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["daylight"]
@@ -35,7 +37,7 @@ known-first-party = ["daylight"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["daylight", "tests", "export_openapi.py"]
+files = ["daylight", "tests", "export_openapi.py", "test_calls.py"]
 
 [[tool.mypy.overrides]]
 module = ["apiable", "apiable.*"]
