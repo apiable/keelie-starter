@@ -55,8 +55,9 @@ def main() -> int:
                 headers={"Authorization": f"Bearer {token}"},
             )
             counts[answer.status_code] = counts.get(answer.status_code, 0) + 1
-    summary = ", ".join(f"{count} x {status}" for status, count in sorted(counts.items()))
-    print(f"Made {sum(counts.values())} calls: {summary}")
+    if counts:
+        summary = ", ".join(f"{count} x {status}" for status, count in sorted(counts.items()))
+        print(f"Made {sum(counts.values())} calls: {summary}")
     return 0
 
 
