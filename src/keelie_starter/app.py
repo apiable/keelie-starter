@@ -919,6 +919,7 @@ def activity(entries: list[LedgerEntry], limit: int = 60) -> list[dict[str, obje
             rows.append(
                 {
                     "type": entry.entry_type,
+                    "auto": entry.auto_top_up,
                     "day": entry.created_at[:10],
                     "amount": Decimal(entry.amount),
                     "calls": 0,

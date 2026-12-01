@@ -113,6 +113,8 @@ class LedgerEntry(KeelieModel):
     amount: str
     balance_after: str
     stripe_ref: str | None = None
+    # True on a top-up that Keelie's automatic top-up bought, not the user.
+    auto_top_up: bool = False
     created_at: str
 
 

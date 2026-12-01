@@ -38,7 +38,7 @@
       {% for row in payments %}
       <tr>
         <td>{{ date_text(row.entry.created_at, with_time=true) }}</td>
-        <td>{{ credits_text(row.entry.amount) }} credits</td>
+        <td>{{ credits_text(row.entry.amount) }} credits{% if row.entry.auto_top_up %} <span class="muted">(automatic top-up)</span>{% endif %}</td>
         <td class="num">{% if row.price is not none %}{{ money(row.price, plan.currency) }}{% else %}<span class="muted">n/a</span>{% endif %}</td>
         <td><code class="small">{{ row.entry.stripe_ref or '' }}</code></td>
       </tr>

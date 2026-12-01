@@ -177,7 +177,13 @@ class DemoKeelie:
         )
 
     def _move(
-        self, sub: _Sub, entry_type: LedgerEntryType, amount: Decimal, stripe_ref: str | None
+        self,
+        sub: _Sub,
+        entry_type: LedgerEntryType,
+        amount: Decimal,
+        stripe_ref: str | None,
+        *,
+        auto_top_up: bool = False,
     ) -> None:
         sub.balance += amount
         sub.ledger.append(
@@ -187,9 +193,16 @@ class DemoKeelie:
                 amount=_text(amount),
                 balance_after=_text(sub.balance),
                 stripe_ref=stripe_ref,
+                auto_top_up=auto_top_up,
                 created_at=_now(),
             )
         )
+
+    def auto_top_up(self, subscription_id: str, credits: int) -> None:
+        """What Keelie's automatic top-up does once its payment succeeds. Tests only: the demo
+        runs no worker."""
+        sub = self._sub(subscription_id)
+        self._move(sub, "topup", Decimal(credits), f"pi_demo_{self._id()}", auto_top_up=True)
 
     def use(self, subscription_id: str, credits: int) -> None:
         """What the SDK's usage report does to Keelie. Demo mode and the tests only."""
