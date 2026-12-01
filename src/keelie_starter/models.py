@@ -100,6 +100,8 @@ class Subscription(KeelieModel):
     auto_reload: AutoReloadSettings | None = None
     auto_reload_state: AutoReloadState = "ok"
     auto_reload_card_saved: bool = False
+    # Why the automatic top-up buys nothing this month, though it is on. None: it can buy.
+    auto_reload_paused: str | None = None
     created_at: str | None = None
 
 

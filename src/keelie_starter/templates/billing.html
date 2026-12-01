@@ -81,7 +81,7 @@
         <p class="small muted">When your balance falls below a level, we buy one pack with your saved card. It needs a saved card and a monthly limit.</p>
         {% if s.auto_reload %}
           <div class="success" style="margin-bottom:12px" role="status">{% if saved == 'auto' %}Saved. {% endif %}On: below {{ credits_text(s.auto_reload.threshold) }} credits, we buy {{ credits_text(s.auto_reload.pack) }} credits.
-            {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% endif %}</div>
+            {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% elif s.auto_reload_paused == 'spend_limit' %}<br><strong>Paused: you've used your monthly limit.</strong> Raise the limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'auto_top_up_limit' %}<br><strong>Paused: one more pack would take this month's automatic top-ups past your monthly limit.</strong> Raise the limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'no_limit' %}<br><strong>Paused: set a monthly limit to start it again.</strong>{% endif %}</div>
         {% endif %}
         {% if auto_error %}<div class="error">{{ auto_error }}</div>{% endif %}
         {% if saved == 'auto' and not s.auto_reload %}<div class="success" role="status">Saved. Automatic top-up is off.</div>{% endif %}
