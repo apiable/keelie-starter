@@ -16,7 +16,7 @@
   <form id="payment-form">
     <div id="payment"></div>
     <div id="payment-error" class="error" style="display:none;margin-top:12px"></div>
-    <p><button id="submit" type="submit">Pay {{ amount }}</button></p>
+    <p style="margin-top:16px"><button class="wide" id="submit" type="submit">Pay {{ amount }}</button></p>
   </form>
   {% endif %}
 </div>
@@ -26,7 +26,28 @@
   // Stripe.js gets three values only. The payment lives in the Provider's own Stripe account.
   const settings = {{ stripe | tojson }};
   const stripe = Stripe(settings.publishable_key, settings.stripe_account ? { stripeAccount: settings.stripe_account } : {});
-  const elements = stripe.elements({ clientSecret: settings.client_secret });
+  // Stripe's form draws in its own frame, so it can't read our colours. Hand them over, and follow
+  // the visitor's light or dark setting the way the rest of the site does.
+  const css = getComputedStyle(document.documentElement);
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const appearance = {
+    theme: dark ? "night" : "stripe",
+    variables: {
+      colorPrimary: css.getPropertyValue("--accent").trim(),
+      colorBackground: css.getPropertyValue("--surface").trim(),
+      colorText: css.getPropertyValue("--ink").trim(),
+      colorTextSecondary: css.getPropertyValue("--ink-2").trim(),
+      colorTextPlaceholder: css.getPropertyValue("--muted").trim(),
+      colorDanger: css.getPropertyValue("--bad").trim(),
+      fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      borderRadius: "6px",
+    },
+    rules: {
+      ".Label": { color: css.getPropertyValue("--ink-2").trim(), fontWeight: "600" },
+      ".Input": { border: "1px solid " + css.getPropertyValue("--line-strong").trim() },
+    },
+  };
+  const elements = stripe.elements({ clientSecret: settings.client_secret, appearance });
   elements.create("payment").mount("#payment");
   const form = document.getElementById("payment-form");
   const button = document.getElementById("submit");
