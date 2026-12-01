@@ -31,17 +31,17 @@ def keelie() -> DemoKeelie:
 
 
 @pytest.fixture
-def pack_checkout() -> str:
-    """Where packs are paid. A test parametrizes it to try the card form on the site."""
+def checkout() -> str:
+    """Where the monthly fee and packs are paid. A test parametrizes it to try the card form on the site."""
     return "stripe"
 
 
 @pytest.fixture
-def app(keelie: DemoKeelie, pack_checkout: str) -> FastAPI:
+def app(keelie: DemoKeelie, checkout: str) -> FastAPI:
     settings = Settings(
         keelie_mode="demo",
         database_path=":memory:",
-        pack_checkout=pack_checkout,
+        checkout=checkout,
         _env_file=None,
     )
     return create_app(settings, keelie, Database(":memory:"))

@@ -172,13 +172,16 @@ class Payment(KeelieModel):
 
 
 class CheckoutPage(KeelieModel):
-    """The answer of `:check-out-top-up` (CheckoutTopUpRead): a pack on Stripe's own page."""
+    """The answer of `:check-out-top-up` (CheckoutTopUpRead) or of `:check-out-pay`
+    (SubscriptionCheckoutRead): a pack or the month's fee on Stripe's own page."""
 
-    checkout_session_id: str
-    # Stripe's page. None once the session is complete or expired.
+    # None when the month is free: there is no page to pay on.
+    checkout_session_id: str | None = None
+    # Stripe's page. None once the session is complete or expired, or when the month is free.
     url: str | None = None
-    status: str
+    status: str | None = None
     credits: int
+    free: bool = False
 
 
 class TokenInfo(KeelieModel):

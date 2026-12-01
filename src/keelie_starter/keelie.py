@@ -89,6 +89,14 @@ class KeelieApi(Protocol):
         cancel_url: str,
         key: str,
     ) -> CheckoutPage: ...
+    async def check_out_pay(
+        self,
+        subscription_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage: ...
     async def create_credential(
         self, subscription_id: str, key: str
     ) -> tuple[CredentialCreated, bool]: ...
@@ -363,6 +371,22 @@ class KeelieClient:
         if save_card:
             payload["save_for_auto_top_up"] = True
         path = f"/subscriptions/{subscription_id}:check-out-top-up"
+        return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
+
+    async def check_out_pay(
+        self,
+        subscription_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        payload: Json = {
+            "consent_ref": consent_ref,
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+        }
+        path = f"/subscriptions/{subscription_id}:check-out-pay"
         return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
 
     async def create_credential(
