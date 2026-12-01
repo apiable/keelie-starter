@@ -41,7 +41,7 @@ async def test_the_home_page_leads_with_what_you_pay(client: httpx.AsyncClient) 
     page = (await client.get("/")).text
     assert "From</span> $2" in page
     assert "for 10,000 credits" in page
-    assert "1 credit = 1 API call" in page
+    assert "1 API call = 1,000 credits" in page
     assert "day_length_seconds" in page
     assert "https://daylight.example.com/v1/sun?lat=60.17&amp;lon=24.94" in page
 
