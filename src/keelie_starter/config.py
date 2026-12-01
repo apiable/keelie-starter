@@ -78,6 +78,15 @@ class Settings(BaseSettings):
     # Demo mode only: the address shown for the API, since there is no product to read it from.
     demo_api_url: str = "https://daylight.example.com/v1"
 
+    # Sign-in through your own OpenID Connect provider, such as Auth0, Okta, Entra ID or Keycloak.
+    # Leave OIDC_ISSUER empty and the site keeps its own email and password accounts. Set it, and
+    # the site sends people to that login instead. Use the same login you connect to Keelie
+    # (docs/agent-sign-in.md): then the person's `sub` is the Consumer's `external_ref`, and an
+    # agent such as Claude can connect for them.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: SecretStr = SecretStr("")
+
     @model_validator(mode="after")
     def live_needs_keelie(self) -> Self:
         if self.keelie_mode == "live":
@@ -87,6 +96,22 @@ class Settings(BaseSettings):
             if missing:
                 raise ValueError(f"KEELIE_MODE=live needs {', '.join(missing)}")
         return self
+
+    @model_validator(mode="after")
+    def oidc_is_whole(self) -> Self:
+        if self.oidc_issuer:
+            missing = [] if self.oidc_client_id else ["OIDC_CLIENT_ID"]
+            if not self.oidc_client_secret.get_secret_value():
+                missing.append("OIDC_CLIENT_SECRET")
+            if missing:
+                raise ValueError(f"OIDC_ISSUER needs {', '.join(missing)}")
+            if not self.oidc_issuer.startswith("https://"):
+                raise ValueError("OIDC_ISSUER must be an https address")
+        return self
+
+    @property
+    def oidc(self) -> bool:
+        return bool(self.oidc_issuer)
 
     @property
     def demo(self) -> bool:

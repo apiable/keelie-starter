@@ -23,6 +23,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 
+import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Form, Request
@@ -36,6 +37,7 @@ from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLin
 from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, action_key
 from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
+from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
@@ -64,14 +66,26 @@ def make_keelie(settings: Settings) -> KeelieApi:
     )
 
 
+def make_oidc(settings: Settings) -> OidcClient | None:
+    if not settings.oidc:
+        return None
+    return OidcClient(
+        settings.oidc_issuer,
+        settings.oidc_client_id,
+        settings.oidc_client_secret.get_secret_value(),
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     keelie: KeelieApi | None = None,
     db: Database | None = None,
+    oidc: OidcClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     keelie = keelie or make_keelie(settings)
     db = db or Database(settings.database_path)
+    oidc = oidc or make_oidc(settings)
     hasher = PasswordHasher()
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.globals.update(
@@ -84,6 +98,7 @@ def create_app(
         settings=settings,
         repo_url=REPO_URL,
         # A new stylesheet gets a new address, so no browser keeps the old one.
+        oidc_sign_in=oidc is not None,
         css_version=hashlib.sha256((HERE / "static" / "site.css").read_bytes()).hexdigest()[:10],
     )
     org_id = DEMO_ORG_ID if settings.demo else settings.keelie_org_id
@@ -94,9 +109,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        log.info("%s starts in %s mode", settings.site_name, settings.keelie_mode)
+        log.info(
+            "%s starts in %s mode, with %s",
+            settings.site_name,
+            settings.keelie_mode,
+            f"sign-in at {settings.oidc_issuer}" if oidc else "its own accounts",
+        )
         yield
         await keelie.aclose()
+        if oidc:
+            await oidc.aclose()
 
     app = FastAPI(
         title=settings.site_name,
@@ -285,6 +307,8 @@ def create_app(
 
     @app.get("/signup", response_class=HTMLResponse)
     async def signup_form(request: Request) -> Response:
+        if oidc:
+            return RedirectResponse("/auth/start?sign_up=1", status_code=303)
         return page(request, "signup.html")
 
     @app.post("/signup")
@@ -296,6 +320,8 @@ def create_app(
         display_name: str = Form(),
     ) -> Response:
         check_csrf(request, csrf)
+        if oidc:
+            raise NotYours
         email = email.strip().lower()
         display_name = display_name.strip()
         again = {"email": email, "display_name": display_name}
@@ -312,6 +338,8 @@ def create_app(
 
     @app.get("/login", response_class=HTMLResponse)
     async def login_form(request: Request) -> Response:
+        if oidc:
+            return RedirectResponse("/auth/start", status_code=303)
         return page(request, "login.html")
 
     @app.post("/login")
@@ -319,6 +347,8 @@ def create_app(
         request: Request, csrf: str = Form(), email: str = Form(), password: str = Form()
     ) -> Response:
         check_csrf(request, csrf)
+        if oidc:
+            raise NotYours
         user = db.user_by_email(email.strip().lower())
         try:
             if user is None:
@@ -336,7 +366,71 @@ def create_app(
     async def logout(request: Request, csrf: str = Form()) -> Response:
         check_csrf(request, csrf)
         request.state.session = db.new_session(None, old_token=request.state.session.token)
+        if oidc:
+            # End the session at the login too, so the next person on this browser signs in as
+            # themselves. A login with no sign-out address keeps its session.
+            try:
+                url = await oidc.logout_url(f"{site_url}/")
+            except (SignInError, httpx.HTTPError) as error:
+                log.warning("no sign-out at the login: %s", error)
+                url = None
+            if url:
+                return RedirectResponse(url, status_code=303)
         return RedirectResponse("/", status_code=303)
+
+    # Sign-in through the Provider's own OpenID Connect provider, when OIDC_ISSUER is set.
+
+    callback_url = f"{site_url}/auth/callback"
+
+    def sign_in_failed(request: Request) -> Response:
+        return page(
+            request,
+            "error.html",
+            502,
+            title="Sign-in didn't finish",
+            detail="We couldn't sign you in. Please try again.",
+        )
+
+    @app.get("/auth/start")
+    async def auth_start(request: Request, sign_up: bool = False) -> Response:
+        if oidc is None:
+            raise NotYours
+        try:
+            start = await oidc.start(callback_url, sign_up=sign_up)
+        except (SignInError, httpx.HTTPError) as error:
+            log.warning("sign-in could not start: %s", error)
+            return sign_in_failed(request)
+        session: Session = request.state.session
+        db.start_oidc_login(start.state, session.token, start.nonce, start.verifier)
+        return RedirectResponse(start.url, status_code=303)
+
+    @app.get("/auth/callback")
+    async def auth_callback(
+        request: Request, state: str = "", code: str = "", error: str = ""
+    ) -> Response:
+        if oidc is None:
+            raise NotYours
+        session: Session = request.state.session
+        login = db.take_oidc_login(state, session.token) if state else None
+        if login is None:
+            # Not a login this browser started, or one that took too long. Start again.
+            return RedirectResponse("/auth/start", status_code=303)
+        if error or not code:
+            log.info("the login answered %s", error or "no code")
+            return RedirectResponse("/", status_code=303)
+        nonce, verifier = login
+        try:
+            person = await oidc.finish(code, callback_url, nonce, verifier)
+        except (SignInError, httpx.HTTPError) as failure:
+            log.warning("sign-in did not finish: %s", failure)
+            return sign_in_failed(request)
+        new = db.user(person.sub) is None
+        name = person.name or (person.email or "").split("@")[0] or "Developer"
+        user = db.oidc_user(person.sub, person.email, name, key_namespace)
+        request.state.session = db.new_session(user.id, old_token=session.token)
+        await ensure_subject(user)
+        log.info("user %s signed in through the login", user.id)
+        return RedirectResponse("/plans" if new else "/", status_code=303)
 
     # Plans and the subscription (prompt 03).
 
