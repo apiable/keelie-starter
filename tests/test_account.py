@@ -180,6 +180,18 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
     assert "A card is saved" in billing
     assert "pi_demo_" in billing
     assert "$2.00" in billing
+    assert "Paused" not in billing
+
+    # keelie says why it buys nothing, and the page says it in plain words.
+    keelie.subscriptions[sid].paused = "auto_top_up_limit"
+    paused = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "Paused: one more pack would take this month" in paused
+
+    # A pack the automatic top-up bought reads as one, apart from the packs the user bought.
+    keelie.auto_top_up(sid, 10_000)
+    usage = (await client.get(f"/subscriptions/{sid}/usage")).text
+    assert "Automatic top-up" in usage and "Bought a pack" in usage
+    assert "(automatic top-up)" in (await client.get(f"/subscriptions/{sid}/billing")).text
 
     await client.post(f"/subscriptions/{sid}/auto-top-up", data={"csrf": token, "turn": "off"})
     assert keelie.subscriptions[sid].auto_reload is None

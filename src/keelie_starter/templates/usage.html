@@ -45,7 +45,7 @@
       {% for a in activity %}
       <tr>
         <td>{{ date_text(a.created_at, with_time=a.type != 'burn') if a.type != 'burn' else date_text(a.day) }}</td>
-        <td>{% if a.type == 'burn' %}Used{% elif a.type == 'grant' %}Credits from your plan{% elif a.type == 'topup' %}Bought a pack{% elif a.type == 'expiry' %}Unused credits expired{% elif a.type == 'refund' %}Refund{% else %}Adjustment{% endif %}</td>
+        <td>{% if a.type == 'burn' %}Used{% elif a.type == 'grant' %}Credits from your plan{% elif a.type == 'topup' and a.auto %}Automatic top-up{% elif a.type == 'topup' %}Bought a pack{% elif a.type == 'expiry' %}Unused credits expired{% elif a.type == 'refund' %}Refund{% else %}Adjustment{% endif %}</td>
         <td class="num {% if a.amount > 0 %}plus{% endif %}">{% if a.amount > 0 %}+{% endif %}{{ credits_text(a.amount) }}</td>
         <td class="num">{{ credits_text(a.balance_after) }}</td>
       </tr>
