@@ -175,6 +175,19 @@ class Payment(KeelieModel):
     client_secret: str | None = None
 
 
+class CheckoutPage(KeelieModel):
+    """The answer of `:check-out-top-up` (CheckoutTopUpRead) or of `:check-out-pay`
+    (SubscriptionCheckoutRead): a pack or the month's fee on Stripe's own page."""
+
+    # None when the month is free: there is no page to pay on.
+    checkout_session_id: str | None = None
+    # Stripe's page. None once the session is complete or expired, or when the month is free.
+    url: str | None = None
+    status: str | None = None
+    credits: int
+    free: bool = False
+
+
 class TokenInfo(KeelieModel):
     """Where a Consumer's credential mints, and the audience its tokens carry."""
 

@@ -14,6 +14,7 @@ from decimal import Decimal
 from keelie_starter.keelie import Json, KeelieError
 from keelie_starter.models import (
     AutoReloadSettings,
+    CheckoutPage,
     Credential,
     CredentialCreated,
     CreditPack,
@@ -124,6 +125,21 @@ class _Pending:
 
 
 @dataclass
+class DemoCheckout:
+    """A pack or a month's fee on the stand-in for Stripe's page: what it charges, and where it
+    goes after."""
+
+    subscription_id: str
+    credits: int
+    amount_minor: int
+    currency: str
+    success_url: str
+    cancel_url: str
+    complete: bool = False
+    kind: str = "top-up"
+
+
+@dataclass
 class DemoKeelie:
     """Implements `KeelieApi`. Every id it makes is a fresh UUID."""
 
@@ -137,6 +153,9 @@ class DemoKeelie:
     _id_replies: dict[str, str] = field(default_factory=dict)
     _payment_replies: dict[str, Payment] = field(default_factory=dict)
     _pending: dict[str, _Pending] = field(default_factory=dict)
+    # Each stand-in Checkout page, by its session id, and the session each key made.
+    checkouts: dict[str, DemoCheckout] = field(default_factory=dict)
+    _checkout_replies: dict[str, str] = field(default_factory=dict)
 
     async def aclose(self) -> None:
         return None
@@ -379,6 +398,85 @@ class DemoKeelie:
         self._payment_replies[key] = payment
         return payment
 
+    async def check_out_top_up(
+        self,
+        subscription_id: str,
+        credits: int,
+        save_card: bool,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        session_id = self._checkout_replies.get(key)
+        if session_id is None:
+            sub = self._sub(subscription_id)
+            plan = await self.get_plan(sub.plan_id)
+            pack = next((p for p in plan.pricing.credit_packs if p.credits == credits), None)
+            if pack is None:
+                raise KeelieError(422, "pack-not-sold", "That plan has no such pack.", None)
+            session_id = f"cs_demo_{secrets.token_hex(8)}"
+            self.checkouts[session_id] = DemoCheckout(
+                subscription_id=sub.id,
+                credits=credits,
+                amount_minor=pack.price,
+                currency=plan.currency,
+                success_url=success_url,
+                cancel_url=cancel_url,
+            )
+            self._pending[sub.id] = _Pending("top-up", credits, save_card)
+            self._checkout_replies[key] = session_id
+        page = self.checkouts[session_id]
+        return CheckoutPage(
+            checkout_session_id=session_id,
+            url=None if page.complete else f"/demo/checkout/{session_id}",
+            status="complete" if page.complete else "open",
+            credits=page.credits,
+        )
+
+    async def check_out_pay(
+        self,
+        subscription_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        session_id = self._checkout_replies.get(key)
+        if session_id is None:
+            sub = self._sub(subscription_id)
+            # One page a month: an open one is answered again, as Keelie does.
+            session_id = next(
+                (
+                    sid
+                    for sid, page in self.checkouts.items()
+                    if page.subscription_id == sub.id and page.kind == "pay" and not page.complete
+                ),
+                None,
+            )
+            if session_id is None:
+                if sub.status != "past_due":
+                    raise KeelieError(409, "nothing-to-pay", "Nothing is due.", None)
+                plan = await self.get_plan(sub.plan_id)
+                session_id = f"cs_demo_{secrets.token_hex(8)}"
+                self.checkouts[session_id] = DemoCheckout(
+                    subscription_id=sub.id,
+                    credits=plan.pricing.credits_per_period,
+                    amount_minor=plan.pricing.fee,
+                    currency=plan.currency,
+                    success_url=success_url,
+                    cancel_url=cancel_url,
+                    kind="pay",
+                )
+                self._pending[sub.id] = _Pending("pay", plan.pricing.credits_per_period)
+            self._checkout_replies[key] = session_id
+        page = self.checkouts[session_id]
+        return CheckoutPage(
+            checkout_session_id=session_id,
+            url=None if page.complete else f"/demo/checkout/{session_id}",
+            status="complete" if page.complete else "open",
+            credits=page.credits,
+        )
+
     def confirm_payment(self, subscription_id: str) -> None:
         """What Stripe's webhook does to Keelie, in the real thing. Demo mode only."""
         pending = self._pending.pop(subscription_id, None)
@@ -393,6 +491,9 @@ class DemoKeelie:
         else:
             self._move(sub, "topup", Decimal(pending.credits), stripe_ref)
             sub.card_saved = sub.card_saved or pending.save_card
+        for page in self.checkouts.values():
+            if page.subscription_id == subscription_id:
+                page.complete = True
 
     async def create_credential(
         self, subscription_id: str, key: str

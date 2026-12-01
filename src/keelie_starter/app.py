@@ -749,6 +749,8 @@ def create_app(
             return page(request, "pay.html", 422, subscription=subscription, plan=plan, error=error)
         db.add_consent(subscription_id, settings.terms_version)
         month = datetime.now(UTC).strftime("%Y-%m")
+        if settings.checkout == "stripe":
+            return await stripe_checkout_pay(request, subscription_id, month)
         # One key per subscription, month and terms: a double click or a retry pays once.
         key = action_key(key_namespace, "pay", subscription_id, month, settings.terms_version)
         try:
@@ -802,6 +804,8 @@ def create_app(
             db.start_top_up(subscription_id, n, credits, subscription.credit_balance)
         # The nth purchase of this pack: a double click sends the same n, so the same key.
         key = action_key(key_namespace, "top-up", subscription_id, str(n), str(credits))
+        if settings.checkout == "stripe":
+            return await stripe_checkout(request, subscription_id, credits, n, save_card == "yes")
         try:
             payment = await keelie.top_up(subscription_id, credits, save_card == "yes", key)
         except KeelieError as error:
@@ -810,6 +814,59 @@ def create_app(
             raise
         log.info("top-up %s started for %s: %s credits", n, subscription_id, credits)
         return checkout(request, subscription_id, payment, kind="top-up", n=n, plan=plan)
+
+    async def stripe_checkout(
+        request: Request, subscription_id: str, credits: int, n: int, save_card: bool
+    ) -> Response:
+        """Send the Consumer to Stripe's own page for the pack. Stripe sends them back to the
+        return page, which waits for Keelie to add the credits, or to the packs if they go back.
+        """
+        return_path = f"/subscriptions/{subscription_id}/return?" + urlencode(
+            {"kind": "top-up", "n": str(n)}
+        )
+        # Its own key: on Keelie, the same key on another call is another request.
+        key = action_key(key_namespace, "checkout", subscription_id, str(n), str(credits))
+        try:
+            page = await keelie.check_out_top_up(
+                subscription_id,
+                credits,
+                save_card,
+                success_url=f"{site_url}{return_path}",
+                cancel_url=f"{site_url}/subscriptions/{subscription_id}/top-up",
+                key=key,
+            )
+        except KeelieError as error:
+            if error.code == "payments-not-ready":
+                return payments_paused(request, error)
+            raise
+        log.info("checkout %s started for %s: %s credits", n, subscription_id, credits)
+        # No page: this click's payment is done already, so show where it stands.
+        return RedirectResponse(page.url or return_path, status_code=303)
+
+    async def stripe_checkout_pay(request: Request, subscription_id: str, month: str) -> Response:
+        """Send the Consumer to Stripe's own page for the month's fee. Keelie keeps one payable
+        page a month, so a second click, or a click after the card form, cannot pay twice."""
+        return_path = f"/subscriptions/{subscription_id}/return?kind=pay"
+        key = action_key(
+            key_namespace, "check-out-pay", subscription_id, month, settings.terms_version
+        )
+        try:
+            page = await keelie.check_out_pay(
+                subscription_id,
+                settings.terms_version,
+                success_url=f"{site_url}{return_path}",
+                cancel_url=f"{site_url}/subscriptions/{subscription_id}/pay",
+                key=key,
+            )
+        except KeelieError as error:
+            if error.code == "nothing-to-pay":
+                return RedirectResponse(f"/subscriptions/{subscription_id}", status_code=303)
+            if error.code == "payments-not-ready":
+                return payments_paused(request, error)
+            raise
+        log.info("checkout of the fee started for %s: free=%s", subscription_id, page.free)
+        # No page: the month is free, or paid already, so show where it stands.
+        return RedirectResponse(page.url or return_path, status_code=303)
 
     def checkout(
         request: Request,
@@ -893,6 +950,27 @@ def create_app(
             if isinstance(keelie, DemoKeelie):
                 keelie.confirm_payment(subscription_id)
             return RedirectResponse(return_path, status_code=303)
+
+        @app.get("/demo/checkout/{session_id}", response_class=HTMLResponse)
+        async def demo_stripe_checkout(request: Request, session_id: str) -> Response:
+            """Demo mode only: plays Stripe's Checkout page."""
+            user = current_user(request)
+            if not isinstance(keelie, DemoKeelie) or session_id not in keelie.checkouts:
+                raise NotYours
+            demo = keelie.checkouts[session_id]
+            link = owned(user, demo.subscription_id)
+            return page(
+                request,
+                "checkout.html",
+                plan=await keelie.get_plan(link.plan_id),
+                kind=demo.kind,
+                subscription_id=demo.subscription_id,
+                stripe=None,
+                amount=display.money(demo.amount_minor, demo.currency),
+                credits=demo.credits,
+                return_url=demo.success_url,
+                return_path=demo.success_url.removeprefix(site_url),
+            )
 
     # The credential page (prompt 05).
 

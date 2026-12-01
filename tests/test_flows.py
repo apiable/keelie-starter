@@ -1,5 +1,6 @@
 """The three ways a Consumer buys, end to end, against the demo stand-in for Keelie."""
 
+import html
 import logging
 import re
 
@@ -74,6 +75,53 @@ async def test_the_paid_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> N
     location = await subscribe(client, PRO)
     assert location.endswith("/pay")
     sid = subscription_id_of(location)
+
+    page = await client.get(location)
+    unticked = await client.post(location, data={"csrf": csrf_of(page.text)})
+    assert unticked.status_code == 422
+
+    form = {"csrf": csrf_of(page.text), "agree": field_of(page.text, "agree")}
+    sent = await client.post(location, data=form)
+    # To Stripe's own page: here, the demo's stand-in for it.
+    assert sent.status_code == 303
+    stripe_page = sent.headers["location"]
+    assert stripe_page.startswith("/demo/checkout/cs_demo_")
+    [made] = keelie.checkouts.values()
+    assert made.kind == "pay"
+    assert made.success_url == f"http://127.0.0.1:8000/subscriptions/{sid}/return?kind=pay"
+    assert made.cancel_url == f"http://127.0.0.1:8000/subscriptions/{sid}/pay"
+    assert keelie.subscriptions[sid].status == "past_due", "not paid until Stripe says yes"
+    # A second click on "Continue" goes to the same page, not a second one.
+    again = await client.post(location, data=form)
+    assert again.headers["location"] == stripe_page
+    assert len(keelie.checkouts) == 1
+
+    checkout = await client.get(stripe_page)
+    assert "$9.00" in checkout.text
+    assert "Pay for" in checkout.text
+    confirmed = await client.post(
+        f"/demo/subscriptions/{sid}/confirm-payment",
+        data={
+            "csrf": csrf_of(checkout.text),
+            "return_path": field_of(checkout.text, "return_path"),
+        },
+    )
+    assert confirmed.headers["location"] == f"/subscriptions/{sid}/return?kind=pay"
+    state = await client.get(f"/subscriptions/{sid}/state?kind=pay")
+    assert state.json() == {"done": True, "status": "active", "balance": "100,000"}
+    # Paid: the same click now goes to where the payment stands, not to a page.
+    after = await client.post(location, data=form)
+    assert after.headers["location"] == f"/subscriptions/{sid}/return?kind=pay"
+
+
+@pytest.mark.parametrize("checkout", ["site"])
+async def test_the_paid_path_with_the_card_form_on_the_site(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    location = await subscribe(client, PRO)
+    assert location.endswith("/pay")
+    sid = subscription_id_of(location)
     assert keelie.subscriptions[sid].status == "past_due"
 
     page = await client.get(location)
@@ -114,14 +162,59 @@ async def test_the_packs_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> 
 
     page = await client.get(location)
     n = field_of(page.text, "n")
+    form = {"csrf": csrf_of(page.text), "credits": "10000", "n": n}
+    sent = await client.post(location, data=form)
+    # To Stripe's own page: here, the demo's stand-in for it.
+    assert sent.status_code == 303
+    stripe_page = sent.headers["location"]
+    assert stripe_page.startswith("/demo/checkout/cs_demo_")
+    [made] = keelie.checkouts.values()
+    assert made.success_url == f"http://127.0.0.1:8000/subscriptions/{sid}/return?kind=top-up&n={n}"
+    assert made.cancel_url == f"http://127.0.0.1:8000/subscriptions/{sid}/top-up"
+    # A double click goes to the same page.
+    again = await client.post(location, data=form)
+    assert again.headers["location"] == stripe_page
+    checkout = await client.get(stripe_page)
+    assert "$2.00" in checkout.text
+
+    state_url = f"/subscriptions/{sid}/state?kind=top-up&n={n}"
+    assert (await client.get(state_url)).json()["done"] is False
+    confirmed = await client.post(
+        f"/demo/subscriptions/{sid}/confirm-payment",
+        data={
+            "csrf": csrf_of(checkout.text),
+            # As a browser sends it: the page escapes `&`.
+            "return_path": html.unescape(field_of(checkout.text, "return_path")),
+        },
+    )
+    assert confirmed.headers["location"] == f"/subscriptions/{sid}/return?kind=top-up&n={n}"
+    assert (await client.get(state_url)).json() == {
+        "done": True,
+        "status": "active",
+        "balance": "10,000",
+    }
+    # Paid: the same click now goes to where the payment stands, not to a page.
+    after = await client.post(location, data=form)
+    assert after.headers["location"] == f"/subscriptions/{sid}/return?kind=top-up&n={n}"
+
+
+@pytest.mark.parametrize("checkout", ["site"])
+async def test_the_packs_path_with_the_card_form_on_the_site(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    location = await subscribe(client, PAYG)
+    sid = subscription_id_of(location)
+
+    page = await client.get(location)
+    n = field_of(page.text, "n")
     checkout = await client.post(
         location, data={"csrf": csrf_of(page.text), "credits": "10000", "n": n}
     )
     assert checkout.status_code == 200
     assert "$2.00" in checkout.text
+    assert keelie.checkouts == {}
 
-    state_url = f"/subscriptions/{sid}/state?kind=top-up&n={n}"
-    assert (await client.get(state_url)).json()["done"] is False
     await client.post(
         f"/demo/subscriptions/{sid}/confirm-payment",
         data={
@@ -129,11 +222,8 @@ async def test_the_packs_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> 
             "return_path": field_of(checkout.text, "return_path"),
         },
     )
-    assert (await client.get(state_url)).json() == {
-        "done": True,
-        "status": "active",
-        "balance": "10,000",
-    }
+    state_url = f"/subscriptions/{sid}/state?kind=top-up&n={n}"
+    assert (await client.get(state_url)).json()["balance"] == "10,000"
 
 
 async def test_a_pack_the_plan_does_not_sell_is_refused(client: httpx.AsyncClient) -> None:
