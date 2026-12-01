@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     }
 
     # What one credit buys, in your customers' words. Shown next to every price.
-    credit_words: str = "1 credit = 1 API call"
+    credit_words: str = "1 API call = 1,000 credits"
 
     # Your API's documentation, if it has a page of its own. Empty hides the link.
     docs_url: str = ""
