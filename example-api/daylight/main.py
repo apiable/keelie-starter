@@ -1,8 +1,8 @@
 """Daylight, protected by the Keelie SDK. Run with `uv run --env-file .env uvicorn daylight.main:app`.
 
 The SDK checks the token of every request inside this process, against the issuer's key set,
-and checks `sun:read` on `GET /sun`. After a good answer it records one credit, which it reports
-to Keelie in batches. Nothing goes through Keelie on the way: it is not in the path of the call.
+and checks `sun:read` on `GET /sun`. After a good answer it records CREDITS_PER_CALL credits
+(1 unless set), which it reports to Keelie in batches. Nothing goes through Keelie on the way: it is not in the path of the call.
 """
 
 import os
@@ -22,6 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
 from daylight.keelie_auth import SdkCredential
+from daylight.pricing import credits_per_call
 from daylight.routes import DESCRIPTION, SUMMARY, Day, Daylight, Lat, Lon, daylight
 
 env = os.environ
@@ -38,6 +39,8 @@ metadata = ProtectedResourceMetadata(
 )
 scopes = ScopeMap({("GET", "/sun"): "sun:read"})
 reporter = UsageReporter(keelie)
+# What a good call costs. 1 in a real price list; raise it on a test copy to test limits fast.
+CALL_CREDITS = credits_per_call(env)
 
 
 @asynccontextmanager
@@ -69,6 +72,6 @@ async def get_sun(request: Request, lat: Lat, lon: Lon, date: Day = None) -> Day
     claims = request.state.apiable_claims
     scopes.check(claims, "GET", "/sun")
     answer = daylight(date, lat, lon)
-    # Only a good answer costs a credit. A 422 is free.
-    reporter.record(claims.azp, "GET /sun", credits=1, consumer_id=claims.consumer_id)
+    # Only a good answer costs credits. A 422 is free.
+    reporter.record(claims.azp, "GET /sun", credits=CALL_CREDITS, consumer_id=claims.consumer_id)
     return answer
