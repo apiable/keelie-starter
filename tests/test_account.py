@@ -155,9 +155,16 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
 
     not_ready = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
     assert not_ready.status_code == 409
-    assert "Save a card" in not_ready.text
+    assert "Save a card first" in not_ready.text
+
+    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
+    still = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert "Save a card first" in still.text
 
     await buy_pack(client, sid, "10000", save=True)
+    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": ""})
+    no_limit = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert "Set a monthly limit first" in no_limit.text
     await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
     on = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
     assert on.status_code == 303

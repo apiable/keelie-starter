@@ -39,6 +39,7 @@ from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
+NEEDS_CARD = 'Save a card first: buy a pack and tick "Save this card". Then turn this on.'
 REPO_URL = "https://github.com/apiable/keelie-starter"
 
 log = logging.getLogger("keelie_starter")
@@ -510,10 +511,16 @@ def create_app(
         try:
             await keelie.update_subscription(subscription_id, {"auto_reload": wanted})
         except KeelieError as error:
-            if error.code in {"auto-reload-not-ready", "pack-not-sold"}:
-                return await billing(
-                    request, user, subscription, plan, 409, auto_error=error.detail
-                )
+            # Keelie's detail is written for the Provider's developers. Say it in the user's words.
+            if error.code == "auto-reload-not-ready":
+                if not subscription.auto_reload_card_saved:
+                    words = NEEDS_CARD
+                else:
+                    words = "Set a monthly limit first. Then turn this on."
+                return await billing(request, user, subscription, plan, 409, auto_error=words)
+            if error.code == "pack-not-sold":
+                words = "That pack isn't for sale any more. Choose another."
+                return await billing(request, user, subscription, plan, 409, auto_error=words)
             raise
         return back
 
