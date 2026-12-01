@@ -53,6 +53,8 @@ credential. Each of the three demo plans shows one way to sell:
    `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
    call answers (the home page shows it), `CREDIT_WORDS` to what one credit buys, such as
    "1 credit = 1 API call", and `DOCS_URL` if your API has a docs page.
+   Packs are paid on Stripe Checkout. Set `PACK_CHECKOUT=site` to show the card form on your
+   own site instead.
 5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
 6. Run it behind https: `uv run uvicorn keelie_starter.asgi:app --host 0.0.0.0 --port 8000`.
 

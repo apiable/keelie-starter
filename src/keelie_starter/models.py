@@ -171,6 +171,16 @@ class Payment(KeelieModel):
     client_secret: str | None = None
 
 
+class CheckoutPage(KeelieModel):
+    """The answer of `:check-out-top-up` (CheckoutTopUpRead): a pack on Stripe's own page."""
+
+    checkout_session_id: str
+    # Stripe's page. None once the session is complete or expired.
+    url: str | None = None
+    status: str
+    credits: int
+
+
 class TokenInfo(KeelieModel):
     """Where a Consumer's credential mints, and the audience its tokens carry."""
 

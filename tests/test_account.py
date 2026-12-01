@@ -26,7 +26,8 @@ async def buy_pack(client: httpx.AsyncClient, sid: str, credits: str, save: bool
     form = {"csrf": csrf_of(page.text), "credits": credits, "n": field_of(page.text, "n")}
     if save:
         form["save_card"] = "yes"
-    checkout = await client.post(f"/subscriptions/{sid}/top-up", data=form)
+    sent = await client.post(f"/subscriptions/{sid}/top-up", data=form)
+    checkout = await client.get(sent.headers["location"])
     await client.post(
         f"/demo/subscriptions/{sid}/confirm-payment",
         data={
