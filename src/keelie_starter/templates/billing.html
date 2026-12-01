@@ -55,6 +55,7 @@
       <h2>Monthly limit</h2>
       <p class="small muted">The most credits your code may use in a calendar month (UTC). At the limit, your code gets no new tokens until the 1st. It's a brake, not a bill.</p>
       {% if limit_error %}<div class="error">{{ limit_error }}</div>{% endif %}
+      {% if saved == 'limit' %}<div class="success" role="status">{% if s.spend_cap is not none %}Saved. Your limit is {{ credits_text(s.spend_cap) }} credits a month, and we warn you at {{ s.spend_alert_percent }}%.{% else %}Saved. You have no monthly limit.{% endif %}</div>{% endif %}
       <form method="post" action="/subscriptions/{{ s.id }}/limit" data-once>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="form-row">
@@ -63,7 +64,11 @@
           <div><label for="alert_percent">Warn me at</label>
             <select id="alert_percent" name="alert_percent">{% for pct in [50, 75, 80, 90, 95] %}<option value="{{ pct }}" {% if pct == s.spend_alert_percent %}selected{% endif %}>{{ pct }}% of the limit</option>{% endfor %}</select></div>
         </div>
-        <p class="hint">Leave the limit empty for none.</p>
+        {% if suggestion and s.spend_cap is none %}
+        <p class="hint">Not sure? Try <button class="link small" type="button" data-fill="spend_cap" data-value="{{ suggestion[0] }}">{{ credits_text(suggestion[0]) }} credits</button>, {{ suggestion[1] }}. Leave it empty for no limit.</p>
+        {% else %}
+        <p class="hint">Leave it empty for no limit.</p>
+        {% endif %}
         <p style="margin-top:12px"><button type="submit">Save the limit</button></p>
       </form>
     </div>
@@ -75,10 +80,11 @@
       {% else %}
         <p class="small muted">When your balance falls below a level, we buy one pack with your saved card. It needs a saved card and a monthly limit.</p>
         {% if s.auto_reload %}
-          <div class="success" style="margin-bottom:12px">On: below {{ credits_text(s.auto_reload.threshold) }} credits, we buy {{ credits_text(s.auto_reload.pack) }} credits.
+          <div class="success" style="margin-bottom:12px" role="status">{% if saved == 'auto' %}Saved. {% endif %}On: below {{ credits_text(s.auto_reload.threshold) }} credits, we buy {{ credits_text(s.auto_reload.pack) }} credits.
             {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% endif %}</div>
         {% endif %}
         {% if auto_error %}<div class="error">{{ auto_error }}</div>{% endif %}
+        {% if saved == 'auto' and not s.auto_reload %}<div class="success" role="status">Saved. Automatic top-up is off.</div>{% endif %}
         <form method="post" action="/subscriptions/{{ s.id }}/auto-top-up" data-once>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="turn" value="on">
@@ -105,7 +111,7 @@
   <div class="card" id="details">
     <div class="card-head"><h2>Billing details</h2><span class="small muted">For all your plans</span></div>
     <p class="small muted">Who your invoices are for. A VAT ID lets an EU business buy without VAT, under the reverse charge.</p>
-    {% if request.query_params.get('saved') %}<div class="success" style="margin-bottom:12px">Saved.</div>{% endif %}
+    {% if saved == 'details' %}<div class="success" style="margin-bottom:12px" role="status">Saved.</div>{% endif %}
     {% if details_error %}<div class="error">{{ details_error }}</div>{% endif %}
     <form method="post" action="/subscriptions/{{ s.id }}/billing-details" data-once>
       <input type="hidden" name="csrf" value="{{ csrf }}">

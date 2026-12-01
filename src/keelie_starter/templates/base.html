@@ -47,6 +47,13 @@
         }, 0);
       });
     });
+    // A suggestion button fills a field with its value.
+    document.querySelectorAll("button[data-fill]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const field = document.getElementById(button.dataset.fill);
+        if (field) { field.value = button.dataset.value; field.focus(); }
+      });
+    });
     // A copy button copies the text of the element its data-copy names.
     document.querySelectorAll("button[data-copy]").forEach(function (button) {
       button.addEventListener("click", function () {

@@ -113,6 +113,9 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
     await sign_up(client)
     sid = subscription_id_of(await subscribe(client, FREE))
     token = await csrf(client)
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert 'data-value="1000"' in billing
+    assert "what your plan gives you each month" in billing
 
     bad = await client.post(
         f"/subscriptions/{sid}/limit",
@@ -120,10 +123,12 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
     )
     assert bad.status_code == 422
 
-    await client.post(
+    saved = await client.post(
         f"/subscriptions/{sid}/limit",
         data={"csrf": token, "spend_cap": "1,000", "alert_percent": "90"},
     )
+    shown = (await client.get(saved.headers["location"])).text
+    assert "Saved. Your limit is 1,000 credits a month, and we warn you at 90%." in shown
     assert str(keelie.subscriptions[sid].spend_cap) == "1000"
     assert keelie.subscriptions[sid].spend_alert_percent == 90
     keelie.use(sid, 950)
@@ -198,7 +203,7 @@ async def test_billing_details(client: httpx.AsyncClient, app: object) -> None:
         f"/subscriptions/{sid}/billing-details", data=form | {"country": "fi"}
     )
     assert saved.status_code == 303
-    page = (await client.get(f"/subscriptions/{sid}/billing?saved=1")).text
+    page = (await client.get(f"/subscriptions/{sid}/billing?saved=details")).text
     assert 'value="FI12345678"' in page
     assert 'value="FI"' in page
     assert "Saved." in page

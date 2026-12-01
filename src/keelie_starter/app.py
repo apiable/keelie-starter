@@ -443,11 +443,21 @@ def create_app(
         **context: object,
     ) -> Response:
         packs = {pack.credits: pack.price for pack in plan.pricing.credit_packs}
-        payments = [
-            {"entry": entry, "price": packs.get(int(Decimal(entry.amount)))}
-            for entry in reversed(await keelie.ledger(subscription.id))
-            if entry.entry_type == "topup"
+        bought = [
+            e for e in reversed(await keelie.ledger(subscription.id)) if e.entry_type == "topup"
         ]
+        payments = [{"entry": e, "price": packs.get(int(Decimal(e.amount)))} for e in bought]
+        # A limit to offer the user: the pack they bought last, or what their plan grants.
+        smallest = min(packs, default=None)
+        suggestion: tuple[int, str] | None
+        if bought:
+            suggestion = (int(Decimal(bought[0].amount)), "the size of your last pack")
+        elif plan.pricing.credits_per_period:
+            suggestion = (plan.pricing.credits_per_period, "what your plan gives you each month")
+        elif smallest:
+            suggestion = (smallest, "the size of the smallest pack")
+        else:
+            suggestion = None
         return page(
             request,
             "billing.html",
@@ -456,6 +466,8 @@ def create_app(
             subscription=subscription,
             plan=plan,
             payments=payments,
+            suggestion=suggestion,
+            saved=request.query_params.get("saved", ""),
             **({"details": db.billing_details(user.id)} | context),
         )
 
@@ -477,7 +489,9 @@ def create_app(
             subscription_id,
             {"spend_cap": cap or None, "spend_alert_percent": alert_percent},
         )
-        return RedirectResponse(f"/subscriptions/{subscription_id}/billing#limit", status_code=303)
+        return RedirectResponse(
+            f"/subscriptions/{subscription_id}/billing?saved=limit#limit", status_code=303
+        )
 
     @app.post("/subscriptions/{subscription_id}/auto-top-up")
     async def set_auto_top_up(
@@ -492,7 +506,7 @@ def create_app(
         check_csrf(request, csrf)
         user, subscription, plan = await account_area(request, subscription_id)
         back = RedirectResponse(
-            f"/subscriptions/{subscription_id}/billing#auto-top-up", status_code=303
+            f"/subscriptions/{subscription_id}/billing?saved=auto#auto-top-up", status_code=303
         )
         if turn == "off":
             await keelie.update_subscription(subscription_id, {"auto_reload": None})
@@ -551,7 +565,7 @@ def create_app(
             )
         db.set_billing_details(user.id, details)
         return RedirectResponse(
-            f"/subscriptions/{subscription_id}/billing?saved=1#details", status_code=303
+            f"/subscriptions/{subscription_id}/billing?saved=details#details", status_code=303
         )
 
     # The plan: change it from next month, or cancel at the end of this one.
