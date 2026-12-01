@@ -11,12 +11,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from keelie_starter.keelie import KeelieError
+from keelie_starter.keelie import Json, KeelieError
 from keelie_starter.models import (
+    AutoReloadSettings,
     Credential,
     CredentialCreated,
     CreditPack,
     IssuedCredential,
+    LedgerEntry,
+    LedgerEntryType,
     Payment,
     Plan,
     PlanScope,
@@ -26,6 +29,7 @@ from keelie_starter.models import (
     Subscription,
     SubscriptionStatus,
     TokenInfo,
+    UsageCounter,
 )
 
 DEMO_PRODUCT_ID = "00000000-0000-7000-8000-00000000da11"
@@ -81,6 +85,26 @@ class _Sub:
     balance: Decimal
     scopes: list[str]
     paid_period: str | None = None
+    pending_plan_id: str | None = None
+    cancel_at_period_end: bool = False
+    spent: Decimal = Decimal(0)
+    spend_cap: Decimal | None = None
+    spend_alert_percent: int = 80
+    auto_reload: AutoReloadSettings | None = None
+    card_saved: bool = False
+    # Why keelie's automatic top-up buys nothing now (`auto_reload_paused`). The demo never sets
+    # it by itself: a test sets it to see the page.
+    paused: str | None = None
+    created_at: str = field(default_factory=lambda: _now())
+    ledger: list[LedgerEntry] = field(default_factory=list)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _text(number: Decimal) -> str:
+    return f"{number.normalize():f}"
 
 
 @dataclass
@@ -96,6 +120,7 @@ class _Cred:
 class _Pending:
     kind: str
     credits: int
+    save_card: bool = False
 
 
 @dataclass
@@ -127,15 +152,63 @@ class DemoKeelie:
         return sub
 
     def _read(self, sub: _Sub) -> Subscription:
+        limit = sub.spend_cap
+        reached = limit is not None and (
+            limit == 0 or sub.spent * 100 >= limit * sub.spend_alert_percent
+        )
         return Subscription(
             id=sub.id,
             subject_id=sub.subject_id,
             plan_id=sub.plan_id,
             status=sub.status,
-            credit_balance=f"{sub.balance.normalize():f}",
+            credit_balance=_text(sub.balance),
             scopes=sub.scopes,
             paid_period=sub.paid_period,
+            pending_plan_id=sub.pending_plan_id,
+            cancel_at_period_end=sub.cancel_at_period_end,
+            spent_this_month=_text(sub.spent),
+            spend_cap=None if sub.spend_cap is None else _text(sub.spend_cap),
+            spend_alert_percent=sub.spend_alert_percent,
+            spend_alert_reached=reached,
+            auto_reload=sub.auto_reload,
+            auto_reload_card_saved=sub.card_saved,
+            auto_reload_paused=sub.paused if sub.auto_reload else None,
+            created_at=sub.created_at,
         )
+
+    def _move(
+        self,
+        sub: _Sub,
+        entry_type: LedgerEntryType,
+        amount: Decimal,
+        stripe_ref: str | None,
+        *,
+        auto_top_up: bool = False,
+    ) -> None:
+        sub.balance += amount
+        sub.ledger.append(
+            LedgerEntry(
+                id=self._id(),
+                entry_type=entry_type,
+                amount=_text(amount),
+                balance_after=_text(sub.balance),
+                stripe_ref=stripe_ref,
+                auto_top_up=auto_top_up,
+                created_at=_now(),
+            )
+        )
+
+    def auto_top_up(self, subscription_id: str, credits: int) -> None:
+        """What Keelie's automatic top-up does once its payment succeeds. Tests only: the demo
+        runs no worker."""
+        sub = self._sub(subscription_id)
+        self._move(sub, "topup", Decimal(credits), f"pi_demo_{self._id()}", auto_top_up=True)
+
+    def use(self, subscription_id: str, credits: int) -> None:
+        """What the SDK's usage report does to Keelie. Demo mode and the tests only."""
+        sub = self._sub(subscription_id)
+        sub.spent += credits
+        self._move(sub, "burn", Decimal(-credits), None)
 
     async def create_subject(self, display_name: str, external_ref: str, key: str) -> Subject:
         if (seen := self._subject_replies.get(key)) is not None:
@@ -176,15 +249,96 @@ class DemoKeelie:
         ):
             raise KeelieError(409, "entity-conflict", "Already subscribed to that plan.", None)
         status: SubscriptionStatus = "past_due" if plan.pricing.fee > 0 else "active"
-        balance = Decimal(0) if plan.pricing.fee > 0 else Decimal(plan.pricing.credits_per_period)
         scopes = [s.scope for s in plan.scopes]
-        sub = _Sub(self._id(), subject_id, plan_id, status, balance, scopes)
+        sub = _Sub(self._id(), subject_id, plan_id, status, Decimal(0), scopes)
+        if plan.pricing.fee == 0 and plan.pricing.credits_per_period:
+            self._move(sub, "grant", Decimal(plan.pricing.credits_per_period), None)
         self.subscriptions[sub.id] = sub
         self._id_replies[key] = sub.id
         return self._read(sub)
 
     async def get_subscription(self, subscription_id: str) -> Subscription:
         return self._read(self._sub(subscription_id))
+
+    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription:
+        sub = self._sub(subscription_id)
+        if sub.status != "active":
+            raise KeelieError(409, "subscription-not-active", "Only an active plan changes.", None)
+        if plan_id == sub.plan_id:
+            sub.pending_plan_id = None
+            return self._read(sub)
+        now, new = await self.get_plan(sub.plan_id), await self.get_plan(plan_id)
+        if (
+            new.status != "published"
+            or new.product_id != now.product_id
+            or new.currency != now.currency
+        ):
+            raise KeelieError(422, "plan-change-not-allowed", "You can't move to that plan.", None)
+        if any(
+            s.subject_id == sub.subject_id and s.plan_id == plan_id and s.status != "canceled"
+            for s in self.subscriptions.values()
+        ):
+            raise KeelieError(409, "entity-conflict", "You're on that plan already.", None)
+        sub.pending_plan_id = plan_id
+        return self._read(sub)
+
+    async def cancel(self, subscription_id: str) -> Subscription:
+        sub = self._sub(subscription_id)
+        if sub.status == "active":
+            sub.cancel_at_period_end = True
+        else:
+            sub.status = "canceled"
+        return self._read(sub)
+
+    async def update_subscription(self, subscription_id: str, patch: Json) -> Subscription:
+        sub = self._sub(subscription_id)
+        if "spend_cap" in patch:
+            cap = patch["spend_cap"]
+            sub.spend_cap = None if cap is None else Decimal(str(cap))
+        if "spend_alert_percent" in patch:
+            sub.spend_alert_percent = int(str(patch["spend_alert_percent"]))
+        if "auto_reload" in patch:
+            wanted = patch["auto_reload"]
+            if wanted is None:
+                sub.auto_reload = None
+            else:
+                settings = AutoReloadSettings.model_validate(wanted)
+                plan = await self.get_plan(sub.plan_id)
+                if settings.pack not in {p.credits for p in plan.pricing.credit_packs}:
+                    raise KeelieError(422, "pack-not-sold", "The plan sells no such pack.", None)
+                if not sub.card_saved or sub.spend_cap is None:
+                    raise KeelieError(
+                        409,
+                        "auto-reload-not-ready",
+                        "Save a card and set a monthly limit first.",
+                        None,
+                    )
+                sub.auto_reload = settings
+        return self._read(sub)
+
+    async def ledger(self, subscription_id: str) -> list[LedgerEntry]:
+        return list(self._sub(subscription_id).ledger)
+
+    async def usage_counters(self, subscription_id: str, period: str) -> list[UsageCounter]:
+        sub = self._sub(subscription_id)
+        if not sub.spent:
+            return []
+        mine = [c for c in self.credentials.values() if c.subscription_id == subscription_id]
+        if not mine:
+            return []
+        # The demo puts all use on the first credential.
+        first = mine[0]
+        return [
+            UsageCounter(
+                credential_id=first.id,
+                client_id=first.client_id,
+                subscription_id=subscription_id,
+                period=period,
+                unit="request",
+                count=_text(sub.spent),
+                cost_accrued=_text(sub.spent),
+            )
+        ]
 
     def _payment(self, plan: Plan, amount: int, credits: int, *, free: bool = False) -> Payment:
         return Payment(
@@ -221,7 +375,7 @@ class DemoKeelie:
         if pack is None:
             raise KeelieError(422, "validation-error", "That plan has no such pack.", None)
         payment = self._payment(plan, pack.price, credits)
-        self._pending[sub.id] = _Pending("top-up", credits)
+        self._pending[sub.id] = _Pending("top-up", credits, save_card)
         self._payment_replies[key] = payment
         return payment
 
@@ -231,10 +385,14 @@ class DemoKeelie:
         if pending is None:
             return
         sub = self._sub(subscription_id)
-        sub.balance += pending.credits
+        stripe_ref = f"pi_demo_{secrets.token_hex(8)}"
         if pending.kind == "pay":
+            self._move(sub, "grant", Decimal(pending.credits), None)
             sub.status = "active"
             sub.paid_period = datetime.now(UTC).strftime("%Y-%m")
+        else:
+            self._move(sub, "topup", Decimal(pending.credits), stripe_ref)
+            sub.card_saved = sub.card_saved or pending.save_card
 
     async def create_credential(
         self, subscription_id: str, key: str

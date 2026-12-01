@@ -26,6 +26,13 @@ CREATE TABLE IF NOT EXISTS users (
     subject_id TEXT,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS oidc_logins (
+    state TEXT PRIMARY KEY,
+    session_token TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id TEXT REFERENCES users(id),
@@ -60,9 +67,19 @@ CREATE TABLE IF NOT EXISTS credentials (
     client_id TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS billing_details (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    company TEXT NOT NULL,
+    address TEXT NOT NULL,
+    country TEXT NOT NULL,
+    vat_id TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 SESSION_SECONDS = 8 * 3600
+# How long a person may take at the OpenID Connect login before its answer is refused.
+OIDC_LOGIN_SECONDS = 600
 
 
 @dataclass(frozen=True)
@@ -95,6 +112,16 @@ class TopUp:
     n: int
     credits: int
     balance_before: str
+
+
+@dataclass(frozen=True)
+class BillingDetails:
+    """Who the invoice is for. Kept by the site for its own invoices, and for tax on payments."""
+
+    company: str = ""
+    address: str = ""
+    country: str = ""
+    vat_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -173,9 +200,14 @@ class Database:
     # Users.
 
     def create_user(
-        self, email: str, password_hash: str, display_name: str, namespace: uuid.UUID
+        self,
+        email: str,
+        password_hash: str,
+        display_name: str,
+        namespace: uuid.UUID,
+        user_id: str | None = None,
     ) -> User:
-        user_id = str(uuid.uuid4())
+        user_id = user_id or str(uuid.uuid4())
         # The subject's Idempotency-Key is stored with the user, before Keelie is called (prompt 02).
         subject_key = str(uuid.uuid5(namespace, f"subject:{user_id}"))
         with self.connect() as db:
@@ -185,6 +217,44 @@ class Database:
                 (user_id, email, password_hash, display_name, subject_key, time.time()),
             )
         return User(user_id, email, password_hash, display_name, subject_key, None)
+
+    def oidc_user(
+        self, sub: str, email: str | None, display_name: str, namespace: uuid.UUID
+    ) -> User:
+        """The user of a person who signed in through the Provider's login, made at their first.
+
+        The user's id is the person's `sub`, so it is the Consumer's `external_ref` in Keelie.
+        The user has no password: the password form never matches an empty hash. The email is
+        only for the pages. When it is missing, or another user has it, a stand-in takes its place.
+        """
+        existing = self.user(sub)
+        if existing:
+            return existing
+        if not email or self.user_by_email(email.lower()):
+            email = f"{sub}@sign-in.invalid"
+        return self.create_user(email.lower(), "", display_name, namespace, user_id=sub)
+
+    def start_oidc_login(self, state: str, session_token: str, nonce: str, verifier: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "DELETE FROM oidc_logins WHERE created_at < ?",
+                (time.time() - OIDC_LOGIN_SECONDS,),
+            )
+            db.execute(
+                "INSERT INTO oidc_logins (state, session_token, nonce, verifier, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (state, session_token, nonce, verifier, time.time()),
+            )
+
+    def take_oidc_login(self, state: str, session_token: str) -> tuple[str, str] | None:
+        """The nonce and verifier of a login this browser started. Each is used once."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM oidc_logins WHERE state = ? AND session_token = ? AND created_at > ?",
+                (state, session_token, time.time() - OIDC_LOGIN_SECONDS),
+            ).fetchone()
+            db.execute("DELETE FROM oidc_logins WHERE state = ?", (state,))
+        return (row["nonce"], row["verifier"]) if row else None
 
     def user(self, user_id: str) -> User | None:
         with self.connect() as db:
@@ -222,6 +292,45 @@ class Database:
                 (user_id, subscription_id),
             ).fetchone()
         return _link(row) if row else None
+
+    def set_plan(self, user_id: str, subscription_id: str, plan_id: str) -> None:
+        """Keelie moved the subscription to another plan, at the start of a month."""
+        with self.connect() as db:
+            db.execute(
+                "UPDATE OR IGNORE subscriptions SET plan_id = ?"
+                " WHERE user_id = ? AND subscription_id = ?",
+                (plan_id, user_id, subscription_id),
+            )
+
+    # Billing details, one set for each user.
+
+    def billing_details(self, user_id: str) -> BillingDetails:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM billing_details WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        if row is None:
+            return BillingDetails()
+        return BillingDetails(row["company"], row["address"], row["country"], row["vat_id"])
+
+    def set_billing_details(self, user_id: str, details: BillingDetails) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO billing_details"
+                " (user_id, company, address, country, vat_id, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (user_id) DO UPDATE SET company = excluded.company,"
+                " address = excluded.address, country = excluded.country,"
+                " vat_id = excluded.vat_id, updated_at = excluded.updated_at",
+                (
+                    user_id,
+                    details.company,
+                    details.address,
+                    details.country,
+                    details.vat_id,
+                    time.time(),
+                ),
+            )
 
     def add_consent(self, subscription_id: str, consent_ref: str) -> None:
         with self.connect() as db:

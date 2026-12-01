@@ -70,6 +70,15 @@ class Subject(KeelieModel):
     subscriptions: list[SubjectSubscription] = []
 
 
+AutoReloadState = Literal["ok", "pending", "failed", "action_required"]
+LedgerEntryType = Literal["grant", "expiry", "topup", "burn", "adjustment", "refund"]
+
+
+class AutoReloadSettings(KeelieModel):
+    threshold: int
+    pack: int
+
+
 class Subscription(KeelieModel):
     id: str
     subject_id: str
@@ -79,6 +88,56 @@ class Subscription(KeelieModel):
     scopes: list[str] = []
     # The last month whose fee is paid, YYYY-MM in UTC. None on a plan with no fee.
     paid_period: str | None = None
+    # The plan it moves to at the start of next month, after `:change-plan`.
+    pending_plan_id: str | None = None
+    # True after `:cancel`: it ends at the end of this month.
+    cancel_at_period_end: bool = False
+    # Credits used this UTC month, and the Consumer's own monthly limit (None: no limit).
+    spent_this_month: str = "0"
+    spend_cap: str | None = None
+    spend_alert_percent: int = 80
+    spend_alert_reached: bool = False
+    auto_reload: AutoReloadSettings | None = None
+    auto_reload_state: AutoReloadState = "ok"
+    auto_reload_card_saved: bool = False
+    # Why the automatic top-up buys nothing this month, though it is on. None: it can buy.
+    auto_reload_paused: str | None = None
+    created_at: str | None = None
+
+
+class LedgerEntry(KeelieModel):
+    """One change to a balance. The ledger explains every credit, oldest first."""
+
+    id: str
+    entry_type: LedgerEntryType
+    amount: str
+    balance_after: str
+    stripe_ref: str | None = None
+    # True on a top-up that Keelie's automatic top-up bought, not the user.
+    auto_top_up: bool = False
+    created_at: str
+
+
+class LedgerPage(KeelieModel):
+    items: list[LedgerEntry]
+    next_cursor: str | None = None
+
+
+class UsageCounter(KeelieModel):
+    """The use of one credential in one month."""
+
+    credential_id: str
+    client_id: str
+    subscription_id: str
+    period: str
+    unit: str
+    count: str
+    cost_accrued: str
+
+
+class UsageCounterPage(KeelieModel):
+    items: list[UsageCounter]
+    next_cursor: str | None = None
 
 
 class Credential(KeelieModel):

@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ settings.site_name }}{% endblock %} · {{ settings.site_name }}</title>
+  <meta name="description" content="{{ settings.site_tagline }}">
   <link rel="icon" href="{{ url_for('static', path='favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', path='site.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='site.css') }}?v={{ css_version }}">
   <style>:root { --accent: {{ settings.accent_color }}; }</style>
 </head>
 <body>
@@ -13,25 +14,27 @@
   <div class="demo-banner">Demo mode: no Keelie account and no real payments. Everything is forgotten when the server stops.</div>
   {% endif %}
   <header class="site-header">
-    <div class="inner">
+    <div class="wrap">
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">{{ settings.site_name[:1] }}</span>{{ settings.site_name }}</a>
-      <nav>
+      <nav class="site-nav" aria-label="Main">
+        {% if settings.docs_url %}<a href="{{ settings.docs_url }}">Docs</a>{% endif %}
         {% if user %}
           <a href="/">Account</a>
           <a href="/plans">Plans</a>
-          <span class="who">{{ user.email }}</span>
+          <span class="who" title="{{ user.email }}">{{ user.email }}</span>
           <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link" type="submit">Log out</button></form>
         {% else %}
+          <a class="wide-only" href="/#pricing">Pricing</a>
           <a href="/login">Log in</a>
           <a class="button" href="/signup">Sign up</a>
         {% endif %}
       </nav>
     </div>
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  <main>{% block main %}<div class="wrap page">{% block content %}{% endblock %}</div>{% endblock %}</main>
   <footer class="site-footer">
-    <div class="inner">
-      <span>© {{ settings.site_name }} · <a href="/terms">Terms</a></span>
+    <div class="wrap">
+      <span>© {{ settings.site_name }} · <a href="/terms">Terms</a>{% if settings.docs_url %} · <a href="{{ settings.docs_url }}">Docs</a>{% endif %}</span>
       <span>Built from <a href="{{ repo_url }}">keelie-starter</a>. Plans, payments and credentials by Keelie.</span>
     </div>
   </footer>
@@ -42,6 +45,25 @@
         setTimeout(function () {
           form.querySelectorAll("button[type=submit]").forEach(function (b) { b.disabled = true; });
         }, 0);
+      });
+    });
+    // A suggestion button fills a field with its value.
+    document.querySelectorAll("button[data-fill]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const field = document.getElementById(button.dataset.fill);
+        if (field) { field.value = button.dataset.value; field.focus(); }
+      });
+    });
+    // A copy button copies the text of the element its data-copy names.
+    document.querySelectorAll("button[data-copy]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const source = document.getElementById(button.dataset.copy);
+        if (!source) return;
+        navigator.clipboard.writeText(source.innerText.trim()).then(function () {
+          const was = button.textContent;
+          button.textContent = "Copied";
+          setTimeout(function () { button.textContent = was; }, 1500);
+        });
       });
     });
   </script>

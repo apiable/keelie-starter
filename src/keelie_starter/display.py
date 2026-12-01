@@ -1,5 +1,6 @@
 """Formatting for the pages. Display only: nothing here feeds a calculation or a call to Keelie."""
 
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 CURRENCY_SIGNS = {"usd": "$", "eur": "€", "gbp": "£"}
@@ -29,3 +30,31 @@ def per_credit(price: int, credits: int, currency: str) -> str:
     sign = CURRENCY_SIGNS.get(currency.lower(), "")
     shown = each.quantize(Decimal("0.01")) if each >= Decimal("0.01") else each.normalize()
     return f"{sign}{shown:f}" if sign else f"{shown:f} {currency.upper()}"
+
+
+def price(minor: int, currency: str) -> str:
+    """A price for a plan card: $9 rather than $9.00, and $1.50 kept as it is."""
+    text = money(minor, currency)
+    return text.replace(".00", "", 1) if minor % 100 == 0 else text
+
+
+def month_text(period: str | None) -> str:
+    """A UTC month, YYYY-MM, as December 2026."""
+    if not period:
+        return ""
+    try:
+        return datetime.strptime(period, "%Y-%m").strftime("%B %Y")
+    except ValueError:
+        return period
+
+
+def date_text(stamp: str | None, *, with_time: bool = False) -> str:
+    """An ISO time from Keelie as 21 Dec 2026, or 21 Dec 2026, 07:23 UTC."""
+    if not stamp:
+        return ""
+    try:
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return stamp
+    day = f"{moment.day} {moment.strftime('%b %Y')}"
+    return f"{day}, {moment.strftime('%H:%M')} UTC" if with_time else day

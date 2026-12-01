@@ -1,0 +1,259 @@
+"""The account area: usage, billing, plan changes and cancels, against the demo stand-in."""
+
+import re
+
+import httpx
+
+from keelie_starter.db import BillingDetails
+from keelie_starter.demo import DemoKeelie, demo_plans
+from tests.conftest import csrf_of, field_of, sign_up, subscribe
+
+FREE, PRO, PAYG = (plan.id for plan in demo_plans())
+
+
+def subscription_id_of(location: str) -> str:
+    match = re.search(r"/subscriptions/([^/?]+)", location)
+    assert match
+    return match.group(1)
+
+
+async def csrf(client: httpx.AsyncClient) -> str:
+    return csrf_of((await client.get("/")).text)
+
+
+async def buy_pack(client: httpx.AsyncClient, sid: str, credits: str, save: bool) -> None:
+    page = await client.get(f"/subscriptions/{sid}/top-up")
+    form = {"csrf": csrf_of(page.text), "credits": credits, "n": field_of(page.text, "n")}
+    if save:
+        form["save_card"] = "yes"
+    checkout = await client.post(f"/subscriptions/{sid}/top-up", data=form)
+    await client.post(
+        f"/demo/subscriptions/{sid}/confirm-payment",
+        data={
+            "csrf": csrf_of(checkout.text),
+            "return_path": field_of(checkout.text, "return_path"),
+        },
+    )
+
+
+async def test_the_home_page_leads_with_what_you_pay(client: httpx.AsyncClient) -> None:
+    page = (await client.get("/")).text
+    assert "From</span> $2" in page
+    assert "for 10,000 credits" in page
+    assert "1 API call = 1,000 credits" in page
+    assert "day_length_seconds" in page
+    assert "https://daylight.example.com/v1/sun?lat=60.17&amp;lon=24.94" in page
+
+
+async def test_usage_shows_the_ledger(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    keelie.use(sid, 3)
+    keelie.use(sid, 4)
+
+    page = (await client.get(f"/subscriptions/{sid}/usage")).text
+    assert "Credits from your plan" in page
+    assert "+1,000" in page
+    # Two reports on one day are one line.
+    assert page.count("<td>Used</td>") == 1
+    assert "-7" in page
+    assert "993" in page
+
+
+async def test_a_plan_change_waits_for_next_month_and_can_be_taken_back(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    assert "Move to Pay as you go" in page.text
+
+    moved = await client.post(
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": PAYG}
+    )
+    assert moved.status_code == 303
+    assert keelie.subscriptions[sid].pending_plan_id == PAYG
+    assert keelie.subscriptions[sid].plan_id == FREE
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    assert "Stay on Free" in page.text
+
+    await client.post(
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": FREE}
+    )
+    assert keelie.subscriptions[sid].pending_plan_id is None
+
+
+async def test_a_plan_change_follows_keelie(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    # The start of next month, in Keelie: the subscription is now on the new plan.
+    keelie.subscriptions[sid].plan_id = PAYG
+
+    page = await client.get(f"/subscriptions/{sid}")
+    assert "Pay as you go" in page.text
+    plans = await client.get("/plans")
+    assert f'href="/subscriptions/{sid}">Your plan' in plans.text
+
+
+async def test_cancel_ends_an_active_plan_at_the_end_of_the_month(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    answer = await client.post(f"/subscriptions/{sid}/cancel", data={"csrf": await csrf(client)})
+    assert answer.status_code == 303
+    assert keelie.subscriptions[sid].cancel_at_period_end
+    assert keelie.subscriptions[sid].status == "active"
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    assert "Your plan ends at the end of this month" in page.text
+    assert "Move to" not in page.text
+
+
+async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    token = await csrf(client)
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert 'data-value="1000"' in billing
+    assert "what your plan gives you each month" in billing
+
+    bad = await client.post(
+        f"/subscriptions/{sid}/limit",
+        data={"csrf": token, "spend_cap": "lots", "alert_percent": "80"},
+    )
+    assert bad.status_code == 422
+
+    saved = await client.post(
+        f"/subscriptions/{sid}/limit",
+        data={"csrf": token, "spend_cap": "1,000", "alert_percent": "90"},
+    )
+    shown = (await client.get(saved.headers["location"])).text
+    assert "Saved. Your limit is 1,000 credits a month, and we warn you at 90%." in shown
+    assert str(keelie.subscriptions[sid].spend_cap) == "1000"
+    assert keelie.subscriptions[sid].spend_alert_percent == 90
+    keelie.use(sid, 950)
+    page = await client.get(f"/subscriptions/{sid}")
+    assert "of your monthly limit" in page.text
+
+    await client.post(
+        f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "", "alert_percent": "90"}
+    )
+    assert keelie.subscriptions[sid].spend_cap is None
+
+
+async def test_automatic_top_up_needs_a_card_and_a_limit(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    token = await csrf(client)
+    turn_on = {
+        "csrf": token,
+        "turn": "on",
+        "threshold": "1000",
+        "pack": "10000",
+        "agree": "2026-11-23",
+    }
+
+    no_box = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on | {"agree": ""})
+    assert no_box.status_code == 422
+
+    not_ready = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert not_ready.status_code == 409
+    assert "Save a card first" in not_ready.text
+
+    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
+    still = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert "Save a card first" in still.text
+
+    await buy_pack(client, sid, "10000", save=True)
+    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": ""})
+    no_limit = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert "Set a monthly limit first" in no_limit.text
+    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
+    on = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
+    assert on.status_code == 303
+    auto = keelie.subscriptions[sid].auto_reload
+    assert auto is not None and auto.pack == 10_000
+
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "A card is saved" in billing
+    assert "pi_demo_" in billing
+    assert "$2.00" in billing
+    assert "Paused" not in billing
+
+    # keelie says why it buys nothing, and the page says it in plain words.
+    keelie.subscriptions[sid].paused = "auto_top_up_limit"
+    paused = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "Paused: one more pack would take this month" in paused
+
+    # A pack the automatic top-up bought reads as one, apart from the packs the user bought.
+    keelie.auto_top_up(sid, 10_000)
+    usage = (await client.get(f"/subscriptions/{sid}/usage")).text
+    assert "Automatic top-up" in usage and "Bought a pack" in usage
+    assert "(automatic top-up)" in (await client.get(f"/subscriptions/{sid}/billing")).text
+
+    await client.post(f"/subscriptions/{sid}/auto-top-up", data={"csrf": token, "turn": "off"})
+    assert keelie.subscriptions[sid].auto_reload is None
+
+
+async def test_billing_details(client: httpx.AsyncClient, app: object) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    token = await csrf(client)
+    form = {
+        "csrf": token,
+        "company": "Ada Ltd",
+        "address": "1 Main St\nHelsinki",
+        "country": "fin",
+        "vat_id": "fi 1234 5678",
+    }
+    bad = await client.post(f"/subscriptions/{sid}/billing-details", data=form)
+    assert bad.status_code == 422
+
+    saved = await client.post(
+        f"/subscriptions/{sid}/billing-details", data=form | {"country": "fi"}
+    )
+    assert saved.status_code == 303
+    page = (await client.get(f"/subscriptions/{sid}/billing?saved=details")).text
+    assert 'value="FI12345678"' in page
+    assert 'value="FI"' in page
+    assert "Saved." in page
+    assert BillingDetails().company == ""
+
+
+async def test_the_new_credential_page_fills_in_the_commands(client: httpx.AsyncClient) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    page = await client.get(f"/subscriptions/{sid}/credentials")
+    made = await client.post(
+        f"/subscriptions/{sid}/credentials",
+        data={"csrf": csrf_of(page.text), "n": field_of(page.text, "n")},
+    )
+    secret = re.search(r"demo-secret-[\w-]+", made.text)
+    assert secret
+    assert f':{secret.group(0)}" \\' in made.text
+    assert "YOUR_CLIENT_SECRET" not in made.text
+    # The list page never has it.
+    again = await client.get(f"/subscriptions/{sid}/credentials")
+    assert secret.group(0) not in again.text
+    assert "YOUR_CLIENT_SECRET" in again.text
+
+
+async def test_another_users_account_pages_are_not_found(client: httpx.AsyncClient) -> None:
+    await sign_up(client, "ada@example.com")
+    sid = subscription_id_of(await subscribe(client, FREE))
+    await client.post("/logout", data={"csrf": await csrf(client)})
+
+    await sign_up(client, "eve@example.com")
+    for path in ("usage", "billing", "plan"):
+        assert (await client.get(f"/subscriptions/{sid}/{path}")).status_code == 404
+    token = await csrf(client)
+    for path, form in (
+        ("cancel", {}),
+        ("change-plan", {"plan_id": PAYG}),
+        ("limit", {"spend_cap": "0"}),
+        ("billing-details", {"company": "Eve"}),
+    ):
+        answer = await client.post(f"/subscriptions/{sid}/{path}", data={"csrf": token} | form)
+        assert answer.status_code == 404

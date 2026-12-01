@@ -1,7 +1,14 @@
+{# One plan's price, money first. Needs `plan`. #}
+{% set p = plan.pricing %}
 {% if p.fee == 0 and p.credits_per_period == 0 and p.credit_packs %}
-  <p class="price">{{ per_credit(p.credit_packs[0].price, p.credit_packs[0].credits, plan.currency) }} <span class="small muted">a credit, in packs</span></p>
+  {% set first = p.credit_packs | sort(attribute='price') | first %}
+  <p class="price"><span class="from">From</span> {{ price(first.price, plan.currency) }}</p>
+  <p class="price-note">for {{ credits_text(first.credits) }} credits. No monthly fee.</p>
 {% elif p.fee == 0 %}
-  <p class="price">{{ money(0, plan.currency) }} <span class="small muted">no monthly fee</span></p>
+  <p class="price">Free</p>
+  <p class="price-note">{{ credits_text(p.credits_per_period) }} credits every {{ p.period }}.</p>
 {% else %}
-  <p class="price">{{ money(p.fee, plan.currency) }} <span class="small muted">a {{ p.period }}</span></p>
+  <p class="price">{{ price(p.fee, plan.currency) }}<span class="per"> / {{ p.period }}</span></p>
+  <p class="price-note">{{ credits_text(p.credits_per_period) }} credits included every {{ p.period }}.</p>
 {% endif %}
+<p class="fine">{{ settings.credit_words }}</p>

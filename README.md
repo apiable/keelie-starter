@@ -35,7 +35,7 @@ credential. Each of the three demo plans shows one way to sell:
 
 ## What a Consumer can do
 
-1. **Sign up**, with an email and a password. This site keeps the login. Keelie never sees it.
+1. **Sign up**, with an email and a password that this site keeps, or through your own OpenID Connect login (`OIDC_ISSUER`). Keelie never sees a password.
 2. **Choose a plan** from the published plans of your product.
 3. **Pay** the monthly fee, or **buy a pack** of credits, through Stripe.js.
 4. **Get a credential**: a client ID and a client secret, shown once. **Revoke** it.
@@ -50,7 +50,9 @@ credential. Each of the three demo plans shows one way to sell:
    your product id.
 4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `SCOPE_WORDS`. Set
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
-   `API_BASE_URL` to the address where it does answer.
+   `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
+   call answers (the home page shows it), `CREDIT_WORDS` to what one credit buys, such as
+   "1 API call = 1,000 credits", and `DOCS_URL` if your API has a docs page.
 5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
 6. Run it behind https: `uv run uvicorn keelie_starter.asgi:app --host 0.0.0.0 --port 8000`.
 
@@ -81,7 +83,7 @@ They come from Keelie's consumer-site guide. Keep them when you change the code.
 |---|---|
 | Colours and type | `src/keelie_starter/static/site.css`, or `ACCENT_COLOR` |
 | Pages and words | `src/keelie_starter/templates/` |
-| The login | `src/keelie_starter/app.py` (signup, login, logout) and `db.py`. Swap in your own login: keep one Keelie subject for each of your users. |
+| The login | Set `OIDC_ISSUER` to use your own OpenID Connect login, such as Auth0, Okta, Entra ID or Keycloak. Then agents such as Claude can sign in for your customers: see [docs/agent-sign-in.md](docs/agent-sign-in.md). Without it, the site keeps its own email and password accounts (`app.py` and `db.py`). |
 | The database | `src/keelie_starter/db.py`. SQLite keeps the starter to one file. |
 | A call to Keelie | `src/keelie_starter/keelie.py`. The contract is the reference for every field. |
 
@@ -93,6 +95,7 @@ They come from Keelie's consumer-site guide. Keep them when you change the code.
 | `src/keelie_starter/keelie.py` | The only module that calls Keelie. |
 | `src/keelie_starter/demo.py` | The in-memory stand-in for Keelie, for demo mode and the tests. |
 | `src/keelie_starter/db.py` | The site's own records: users, sessions, and the ids Keelie gave. |
+| `src/keelie_starter/oidc.py` | Sign-in through your own OpenID Connect login, when `OIDC_ISSUER` is set. |
 | `tests/` | The three purchase paths end to end, and the client against a fake transport. No network. |
 | [`example-api/`](example-api/) | **Daylight**, the demo's API: sunrise and sunset, protected by the Keelie SDK. |
 

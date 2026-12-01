@@ -1,14 +1,57 @@
+{# The two commands, filled in with the real client ID and secret when the page has them. #}
+{% set cid = created.client_id if created is defined and created else 'YOUR_CLIENT_ID' %}
+{% set csecret = secret if secret is defined and secret else 'YOUR_CLIENT_SECRET' %}
+{% set call_url = (settings.api_base_url.rstrip('/') or token.resource) ~ settings.api_example_path %}
 <div class="card">
-  <h2>How to use a credential</h2>
-  <p>Your code gets a token with OAuth 2.0 <code>client_credentials</code>. It sends the client ID and secret with HTTP Basic auth, to:</p>
-  <pre>{{ token.token_endpoint }}</pre>
-  <p>Every token is for <code>{{ token.resource }}</code>. You may send that address as <code>resource</code>; any other value is refused.
-  What a token allows: {% for scope in subscription.scopes %}<code>{{ scope }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-  <pre>TOKEN=$(curl -s -u "YOUR_CLIENT_ID:YOUR_CLIENT_SECRET" \
+  <h2>{% if secret is defined and secret %}Try it now{% else %}How your code uses a credential{% endif %}</h2>
+  <p class="small muted">Two steps. Your code swaps the credential for a token, then sends the token with each call. {% if secret is defined and secret %}These commands already hold your new ID and secret: copy them before you leave this page.{% else %}Put in your own client ID and secret.{% endif %}</p>
+  <ol class="steps">
+    <li>
+      <strong>Get a token.</strong> <span class="small muted">It lasts a short time; get a new one when it runs out.</span>
+      <div class="code">
+        <div class="code-head"><span>Terminal</span><button class="copy" type="button" data-copy="cmd-token">Copy</button></div>
+        <pre id="cmd-token">TOKEN=$(curl -s -u "{{ cid }}:{{ csecret }}" \
   -d grant_type=client_credentials \
-  {{ token.token_endpoint }} | jq -r .access_token)
+  {{ token.token_endpoint }} \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')</pre>
+      </div>
+    </li>
+    <li>
+      <strong>Call the API with it.</strong>
+      <div class="code">
+        <div class="code-head"><span>Terminal</span><button class="copy" type="button" data-copy="cmd-call">Copy</button></div>
+        <pre id="cmd-call">curl -s -H "Authorization: Bearer $TOKEN" \
+  "{{ call_url }}"</pre>
+      </div>
+    </li>
+  </ol>
+  <details>
+    <summary>The same in Python</summary>
+    <div class="code">
+      <div class="code-head"><span>Python, with httpx</span><button class="copy" type="button" data-copy="cmd-python">Copy</button></div>
+      <pre id="cmd-python">import httpx
 
-curl -s -H "Authorization: Bearer $TOKEN" \
-  "{{ settings.api_base_url.rstrip('/') or token.resource }}{{ settings.api_example_path }}" | jq</pre>
-  <p class="small muted">A token lasts the number of seconds in its <code>expires_in</code> field. Get a new one before it runs out.</p>
+token = httpx.post(
+    "{{ token.token_endpoint }}",
+    auth=("{{ cid }}", "{{ csecret }}"),
+    data={"grant_type": "client_credentials"},
+).json()["access_token"]
+
+answer = httpx.get(
+    "{{ call_url }}",
+    headers={"Authorization": f"Bearer {token}"},
+)
+print(answer.json())</pre>
+    </div>
+  </details>
+  <details style="margin-top:12px">
+    <summary>Details for developers</summary>
+    <ul class="small">
+      <li>OAuth 2.0 <code>client_credentials</code>, with the client ID and secret in HTTP Basic auth.</li>
+      <li>Token endpoint: <code>{{ token.token_endpoint }}</code></li>
+      <li>Every token is for <code>{{ token.resource }}</code>. You may send that as <code>resource</code>; any other value is refused.</li>
+      <li>What a token allows: {% for scope in subscription.scopes %}<code>{{ scope }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+      <li>A token lasts the number of seconds in its <code>expires_in</code> field.</li>
+    </ul>
+  </details>
 </div>

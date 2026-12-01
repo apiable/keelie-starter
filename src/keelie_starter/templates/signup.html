@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Sign up{% endblock %}
 {% block content %}
-<div class="card narrow">
+<div class="auth"><div class="card narrow">
   <h1>Create your account</h1>
   {% if error %}<div class="error">{{ error }}</div>{% endif %}
   <form method="post" action="/signup" data-once>
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="small muted">Free to sign up. You choose a plan next.</p>
     <label for="display_name">Your name or company</label>
     <input id="display_name" type="text" name="display_name" value="{{ display_name or '' }}" required autocomplete="organization">
     <label for="email">Email</label>
@@ -13,8 +14,9 @@
     <label for="password">Password</label>
     <input id="password" type="password" name="password" minlength="12" required autocomplete="new-password">
     <p class="small muted">12 characters or more.</p>
-    <button type="submit">Sign up</button>
+    <p><button class="wide" type="submit">Create account</button></p>
   </form>
   <p class="small">Have an account? <a href="/login">Log in</a>.</p>
+</div>
 </div>
 {% endblock %}
