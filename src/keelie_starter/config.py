@@ -48,6 +48,10 @@ class Settings(BaseSettings):
         "sun:read": "Read sunrise, sunset and day length for any place and date",
     }
 
+    # Where a Consumer pays for a pack: "stripe" sends them to Stripe Checkout, which asks for
+    # the card or a wallet, the billing address and a VAT ID. "site" shows the card form here.
+    pack_checkout: Literal["stripe", "site"] = "stripe"
+
     # What one credit buys, in your customers' words. Shown next to every price.
     credit_words: str = "1 API call = 1,000 credits"
 

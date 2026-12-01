@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel
 
 from keelie_starter.models import (
+    CheckoutPage,
     Credential,
     CredentialCreated,
     LedgerEntry,
@@ -79,6 +80,15 @@ class KeelieApi(Protocol):
     async def top_up(
         self, subscription_id: str, credits: int, save_card: bool, key: str
     ) -> Payment: ...
+    async def check_out_top_up(
+        self,
+        subscription_id: str,
+        credits: int,
+        save_card: bool,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage: ...
     async def create_credential(
         self, subscription_id: str, key: str
     ) -> tuple[CredentialCreated, bool]: ...
@@ -339,6 +349,21 @@ class KeelieClient:
             payload["save_for_auto_top_up"] = True
         path = f"/subscriptions/{subscription_id}:top-up"
         return await self._read(Payment, "POST", path, body=payload, key=key)
+
+    async def check_out_top_up(
+        self,
+        subscription_id: str,
+        credits: int,
+        save_card: bool,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        payload: Json = {"credits": credits, "success_url": success_url, "cancel_url": cancel_url}
+        if save_card:
+            payload["save_for_auto_top_up"] = True
+        path = f"/subscriptions/{subscription_id}:check-out-top-up"
+        return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
 
     async def create_credential(
         self, subscription_id: str, key: str
