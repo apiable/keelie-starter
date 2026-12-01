@@ -36,9 +36,10 @@ After a change to the route, run `uv run python export_openapi.py` and commit `o
 
 ## Test limits fast
 
-Each good call costs `CREDITS_PER_CALL` credits, 1 unless set. A Provider sets the price of a call
-in its own code, in the number it hands the SDK, and Keelie takes that off the balance. On a test
-copy, set it high, such as `CREDITS_PER_CALL=1000`, and a 100,000-credit pack lasts 100 calls.
+Each good call costs `CREDITS_PER_CALL` credits, 1,000 unless set. A Provider sets the price of a
+call in its own code, in the number it hands the SDK, and Keelie takes that off the balance.
+Daylight charges 1,000 a call so that a credit is plainly not a call, and so a limit is reached
+fast: a 100,000-credit pack lasts 100 calls. Set `CREDITS_PER_CALL=1` for one credit a call.
 Then make the calls with a credential from the site:
 
 ```bash

@@ -6,10 +6,14 @@ number this API hands the SDK after each good answer, and Keelie takes that off 
 
 from collections.abc import Mapping
 
+# What one call costs unless CREDITS_PER_CALL says otherwise.
+DEFAULT = 1000
+
 
 def credits_per_call(env: Mapping[str, str]) -> int:
-    """`CREDITS_PER_CALL`, 1 unless set. Raise it on a test copy to reach a limit in a few calls."""
-    raw = env.get("CREDITS_PER_CALL", "").strip() or "1"
+    """`CREDITS_PER_CALL`, 1,000 unless set. Daylight shows that a credit is the Provider's own
+    unit, not a call, and a balance or a limit runs out in a few calls when someone tries it."""
+    raw = env.get("CREDITS_PER_CALL", "").strip() or str(DEFAULT)
     try:
         value = int(raw)
     except ValueError:
