@@ -31,14 +31,21 @@
   {% if others and s.status == 'active' and not s.cancel_at_period_end %}
   <div>
     <p class="section-title">Move to another plan</p>
-    <p class="small muted">A new plan starts on 1 {{ next_month }}. Until then, you keep {{ plan.name }} and your balance.</p>
+    <p class="small muted">An upgrade starts today: you pay the difference for the rest of this month, plus VAT where it applies, and get the extra credits at once. A smaller plan starts on 1 {{ next_month }}. Until then, you keep {{ plan.name }} and your balance.</p>
     <div class="grid">
       {% for other in others %}
       {% set plan = other %}
       <div class="card {% if other.id == pending_id %}featured{% endif %}">
         {% include "_plan_card.html" %}
         <div class="push">
-          {% if other.id == pending_id %}
+          {% if other.id in upgrades %}
+          <form method="post" action="/subscriptions/{{ s.id }}/upgrade" data-once>
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="plan_id" value="{{ other.id }}">
+            <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> I agree to the <a href="/terms">terms</a>, and to the new monthly fee from 1 {{ next_month }}.</label>
+            <button class="wide" type="submit">Upgrade now · {{ upgrades[other.id] }} today</button>
+          </form>
+          {% elif other.id == pending_id %}
             <span class="status pending">Starts 1 {{ next_month }}</span>
           {% else %}
           <form method="post" action="/subscriptions/{{ s.id }}/change-plan" data-once>

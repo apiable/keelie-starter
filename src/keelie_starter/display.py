@@ -1,5 +1,6 @@
 """Formatting for the pages. Display only: nothing here feeds a calculation or a call to Keelie."""
 
+import calendar
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
@@ -58,3 +59,10 @@ def date_text(stamp: str | None, *, with_time: bool = False) -> str:
         return stamp
     day = f"{moment.day} {moment.strftime('%b %Y')}"
     return f"{day}, {moment.strftime('%H:%M')} UTC" if with_time else day
+
+
+def rest_of_month(amount: int, now: datetime) -> int:
+    """The share of a whole month's `amount` for the days left in `now`'s UTC month, today
+    included, rounded down: what Keelie charges or grants for an upgrade."""
+    days = calendar.monthrange(now.year, now.month)[1]
+    return amount * (days - now.day + 1) // days

@@ -5,6 +5,7 @@ an Idempotency-Key that does the work once. It is not Keelie. It mints no token,
 and forgets everything when the process stops. A button on the checkout page plays Stripe.
 """
 
+import calendar
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -100,6 +101,12 @@ class _Sub:
     ledger: list[LedgerEntry] = field(default_factory=list)
 
 
+def rest_of_month(amount: int, now: datetime) -> int:
+    """Keelie's share of a whole month for the days left, today included, rounded down."""
+    days = calendar.monthrange(now.year, now.month)[1]
+    return amount * (days - now.day + 1) // days
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -122,6 +129,8 @@ class _Pending:
     kind: str
     credits: int
     save_card: bool = False
+    # The plan an upgrade moves to.
+    plan_id: str | None = None
 
 
 @dataclass
@@ -137,6 +146,8 @@ class DemoCheckout:
     cancel_url: str
     complete: bool = False
     kind: str = "top-up"
+    # The plan an upgrade moves to.
+    plan_id: str | None = None
 
 
 @dataclass
@@ -477,6 +488,72 @@ class DemoKeelie:
             credits=page.credits,
         )
 
+    async def _upgrade_cost(self, sub: _Sub, plan_id: str) -> tuple[Plan, int, int]:
+        """The checks of Keelie's `:upgrade`, and what it costs and adds now."""
+        if sub.status != "active":
+            raise KeelieError(409, "subscription-not-active", "Only an active plan upgrades.", None)
+        now, new = await self.get_plan(sub.plan_id), await self.get_plan(plan_id)
+        if (
+            new.id == now.id
+            or new.status != "published"
+            or new.product_id != now.product_id
+            or new.currency != now.currency
+            or new.pricing.fee <= now.pricing.fee
+        ):
+            raise KeelieError(
+                422, "plan-change-not-allowed", "You can't upgrade to that plan.", None
+            )
+        today = datetime.now(UTC)
+        amount = rest_of_month(new.pricing.fee - now.pricing.fee, today)
+        gained = max(new.pricing.credits_per_period - now.pricing.credits_per_period, 0)
+        return new, amount, rest_of_month(gained, today)
+
+    async def upgrade(
+        self, subscription_id: str, plan_id: str, consent_ref: str, key: str
+    ) -> Payment:
+        if (seen := self._payment_replies.get(key)) is not None:
+            return seen
+        sub = self._sub(subscription_id)
+        new, amount, credits = await self._upgrade_cost(sub, plan_id)
+        payment = self._payment(new, amount, credits)
+        self._pending[sub.id] = _Pending("upgrade", credits, plan_id=plan_id)
+        self._payment_replies[key] = payment
+        return payment
+
+    async def check_out_upgrade(
+        self,
+        subscription_id: str,
+        plan_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        session_id = self._checkout_replies.get(key)
+        if session_id is None:
+            sub = self._sub(subscription_id)
+            new, amount, credits = await self._upgrade_cost(sub, plan_id)
+            session_id = f"cs_demo_{secrets.token_hex(8)}"
+            self.checkouts[session_id] = DemoCheckout(
+                subscription_id=sub.id,
+                credits=credits,
+                amount_minor=amount,
+                currency=new.currency,
+                success_url=success_url,
+                cancel_url=cancel_url,
+                kind="upgrade",
+                plan_id=plan_id,
+            )
+            self._pending[sub.id] = _Pending("upgrade", credits, plan_id=plan_id)
+            self._checkout_replies[key] = session_id
+        page = self.checkouts[session_id]
+        return CheckoutPage(
+            checkout_session_id=session_id,
+            url=None if page.complete else f"/demo/checkout/{session_id}",
+            status="complete" if page.complete else "open",
+            credits=page.credits,
+        )
+
     def confirm_payment(self, subscription_id: str) -> None:
         """What Stripe's webhook does to Keelie, in the real thing. Demo mode only."""
         pending = self._pending.pop(subscription_id, None)
@@ -488,6 +565,13 @@ class DemoKeelie:
             self._move(sub, "grant", Decimal(pending.credits), None)
             sub.status = "active"
             sub.paid_period = datetime.now(UTC).strftime("%Y-%m")
+        elif pending.kind == "upgrade" and pending.plan_id is not None:
+            # Keelie moves the plan only once Stripe says the difference is paid.
+            sub.plan_id = pending.plan_id
+            sub.pending_plan_id = None
+            self._move(sub, "grant", Decimal(pending.credits), None)
+            sub.paid_period = datetime.now(UTC).strftime("%Y-%m")
+            sub.card_saved = True
         else:
             self._move(sub, "topup", Decimal(pending.credits), stripe_ref)
             sub.card_saved = sub.card_saved or pending.save_card

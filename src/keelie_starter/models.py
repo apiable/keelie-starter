@@ -162,7 +162,8 @@ class CredentialCreated(Credential):
 
 
 class Payment(KeelieModel):
-    """The answer of `:pay` (SubscriptionPaymentRead) or of `:top-up` (TopUpRead)."""
+    """The answer of `:pay` (SubscriptionPaymentRead), `:top-up` (TopUpRead) or `:upgrade`
+    (SubscriptionUpgradeRead)."""
 
     amount_minor: int
     currency: str
@@ -176,8 +177,9 @@ class Payment(KeelieModel):
 
 
 class CheckoutPage(KeelieModel):
-    """The answer of `:check-out-top-up` (CheckoutTopUpRead) or of `:check-out-pay`
-    (SubscriptionCheckoutRead): a pack or the month's fee on Stripe's own page."""
+    """The answer of `:check-out-top-up` (CheckoutTopUpRead), `:check-out-pay`
+    (SubscriptionCheckoutRead) or `:check-out-upgrade` (SubscriptionCheckoutUpgradeRead): a pack,
+    the month's fee or an upgrade on Stripe's own page."""
 
     # None when the month is free: there is no page to pay on.
     checkout_session_id: str | None = None

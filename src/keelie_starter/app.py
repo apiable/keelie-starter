@@ -688,10 +688,27 @@ def create_app(
             subscription=subscription,
             plan=plan,
             others=others,
+            upgrades=upgrade_costs(subscription, plan, others),
             pending_id=subscription.pending_plan_id,
             next_month=display.month_text(next_month()),
             error=error,
         )
+
+    def upgrade_costs(subscription: Subscription, plan: Plan, others: list[Plan]) -> dict[str, str]:
+        """What moving to each dearer plan costs today, by plan id: the difference of the fees for
+        the days left, before any tax. Keelie works out the same figure, and charges it. Empty
+        when the subscription can't upgrade now: not active, or this month's fee not paid."""
+        now = datetime.now(UTC)
+        paid = plan.pricing.fee == 0 or subscription.paid_period == now.strftime("%Y-%m")
+        if subscription.status != "active" or subscription.cancel_at_period_end or not paid:
+            return {}
+        return {
+            other.id: display.money(
+                display.rest_of_month(other.pricing.fee - plan.pricing.fee, now), other.currency
+            )
+            for other in others
+            if other.pricing.fee > plan.pricing.fee
+        }
 
     @app.post("/subscriptions/{subscription_id}/change-plan")
     async def change_plan(
@@ -714,6 +731,60 @@ def create_app(
             raise
         log.info("plan change for %s: %s", subscription_id, plan_id)
         return RedirectResponse(f"/subscriptions/{subscription_id}/plan", status_code=303)
+
+    @app.post("/subscriptions/{subscription_id}/upgrade")
+    async def upgrade(
+        request: Request,
+        subscription_id: str,
+        csrf: str = Form(),
+        plan_id: str = Form(),
+        agree: str = Form(""),
+    ) -> Response:
+        """Move to a dearer plan now. Keelie charges the difference for the rest of the month,
+        and moves the plan once Stripe says it is paid."""
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        target = next((p for p in await published_plans() if p.id == plan_id), None)
+        if target is None or target.currency != plan.currency:
+            raise NotYours
+        if agree != settings.terms_version:
+            error = "Tick the box to agree to the terms."
+            return await plan_view(request, user, subscription, plan, 422, error)
+        db.add_consent(subscription_id, settings.terms_version)
+        month = datetime.now(UTC).strftime("%Y-%m")
+        # One key per subscription, plan, month and terms: a double click upgrades once.
+        key = action_key(
+            key_namespace, "upgrade", subscription_id, plan_id, month, settings.terms_version
+        )
+        return_path = f"/subscriptions/{subscription_id}/return?kind=upgrade&plan={plan_id}"
+        try:
+            if settings.checkout == "stripe":
+                checkout_page = await keelie.check_out_upgrade(
+                    subscription_id,
+                    plan_id,
+                    settings.terms_version,
+                    success_url=f"{site_url}{return_path}",
+                    cancel_url=f"{site_url}/subscriptions/{subscription_id}/plan",
+                    key=key,
+                )
+                log.info("upgrade on checkout for %s: %s", subscription_id, plan_id)
+                return RedirectResponse(checkout_page.url or return_path, status_code=303)
+            payment = await keelie.upgrade(subscription_id, plan_id, settings.terms_version, key)
+        except KeelieError as error:
+            if error.code in {
+                "subscription-not-active",
+                "entity-conflict",
+                "plan-change-not-allowed",
+                "tax-address-required",
+            }:
+                return await plan_view(request, user, subscription, plan, 409, error.detail)
+            if error.code == "payments-not-ready":
+                return payments_paused(request, error)
+            raise
+        log.info("upgrade started for %s: %s, free=%s", subscription_id, plan_id, payment.free)
+        if payment.free:
+            return RedirectResponse(return_path, status_code=303)
+        return checkout(request, subscription_id, payment, kind="upgrade", n=None, plan=target)
 
     @app.post("/subscriptions/{subscription_id}/cancel")
     async def cancel(request: Request, subscription_id: str, csrf: str = Form()) -> Response:
@@ -879,6 +950,9 @@ def create_app(
         """The Stripe.js page. The browser gets the publishable key, the account and the client
         secret of this one payment. Nothing else."""
         query = {"kind": kind} if n is None else {"kind": kind, "n": str(n)}
+        if kind == "upgrade":
+            # The return page waits for this plan: the upgrade's sign that it is paid.
+            query["plan"] = plan.id
         response = page(
             request,
             "checkout.html",
@@ -900,11 +974,17 @@ def create_app(
 
     @app.get("/subscriptions/{subscription_id}/return", response_class=HTMLResponse)
     async def payment_return(
-        request: Request, subscription_id: str, kind: str = "pay", n: int | None = None
+        request: Request,
+        subscription_id: str,
+        kind: str = "pay",
+        n: int | None = None,
+        plan: str | None = None,
     ) -> Response:
         user = current_user(request)
         owned(user, subscription_id)
         query = {"kind": kind} if n is None else {"kind": kind, "n": str(n)}
+        if plan is not None:
+            query["plan"] = plan
         if "payment_intent_client_secret" in request.query_params:
             # Stripe puts the client secret in the return URL. Drop it from the address bar at once.
             return RedirectResponse(
@@ -922,6 +1002,8 @@ def create_app(
         owned(user, subscription_id)
         subscription = await keelie.get_subscription(subscription_id)
         done = subscription.status == "active"
+        if kind == "upgrade":
+            done = subscription.plan_id == request.query_params.get("plan")
         if kind == "top-up" and n is not None:
             started = db.top_up(subscription_id, n)
             done = started is not None and Decimal(subscription.credit_balance) > Decimal(
@@ -962,7 +1044,7 @@ def create_app(
             return page(
                 request,
                 "checkout.html",
-                plan=await keelie.get_plan(link.plan_id),
+                plan=await keelie.get_plan(demo.plan_id or link.plan_id),
                 kind=demo.kind,
                 subscription_id=demo.subscription_id,
                 stripe=None,
