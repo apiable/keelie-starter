@@ -1,8 +1,10 @@
 """The account area: usage, billing, plan changes and cancels, against the demo stand-in."""
 
+import html
 import re
 
 import httpx
+import pytest
 
 from keelie_starter.db import BillingDetails
 from keelie_starter.demo import DemoKeelie, demo_plans
@@ -258,3 +260,76 @@ async def test_another_users_account_pages_are_not_found(client: httpx.AsyncClie
     ):
         answer = await client.post(f"/subscriptions/{sid}/{path}", data={"csrf": token} | form)
         assert answer.status_code == 404
+
+
+async def test_an_upgrade_on_stripes_page_moves_the_plan_once_paid(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    # Pro costs more each month: it is an upgrade now, with today's price on the button.
+    assert "Upgrade now · $" in page.text
+    assert "Move to Pay as you go" in page.text
+    form = {"csrf": csrf_of(page.text), "plan_id": PRO}
+
+    refused = await client.post(f"/subscriptions/{sid}/upgrade", data=form)
+    assert refused.status_code == 422
+    assert "Tick the box" in refused.text
+
+    sent = await client.post(f"/subscriptions/{sid}/upgrade", data=form | {"agree": "2026-11-23"})
+    assert sent.status_code == 303
+    stripe_page = sent.headers["location"]
+    assert stripe_page.startswith("/demo/checkout/cs_demo_")
+    [made] = keelie.checkouts.values()
+    assert (made.kind, made.plan_id) == ("upgrade", PRO)
+    assert made.success_url.endswith(f"/subscriptions/{sid}/return?kind=upgrade&plan={PRO}")
+    assert keelie.subscriptions[sid].plan_id == FREE, "not moved until Stripe says yes"
+
+    checkout = await client.get(stripe_page)
+    assert "Upgrade to Pro" in checkout.text
+    await client.post(
+        f"/demo/subscriptions/{sid}/confirm-payment",
+        data={
+            "csrf": csrf_of(checkout.text),
+            "return_path": field_of(checkout.text, "return_path"),
+        },
+    )
+    assert keelie.subscriptions[sid].plan_id == PRO
+    assert keelie.subscriptions[sid].balance > 1_000
+    state = await client.get(f"/subscriptions/{sid}/state?kind=upgrade&plan={PRO}")
+    assert state.json()["done"] is True
+
+
+@pytest.mark.parametrize("checkout", ["site"])
+async def test_an_upgrade_with_the_card_form_waits_for_the_plan(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    sent = await client.post(
+        f"/subscriptions/{sid}/upgrade",
+        data={"csrf": csrf_of(page.text), "plan_id": PRO, "agree": "2026-11-23"},
+    )
+    assert sent.status_code == 200
+    assert "Upgrade to Pro" in sent.text
+    return_path = html.unescape(field_of(sent.text, "return_path"))
+    assert return_path == f"/subscriptions/{sid}/return?kind=upgrade&plan={PRO}"
+    state = await client.get(f"/subscriptions/{sid}/state?kind=upgrade&plan={PRO}")
+    assert state.json()["done"] is False
+
+    keelie.confirm_payment(sid)
+
+    state = await client.get(f"/subscriptions/{sid}/state?kind=upgrade&plan={PRO}")
+    assert state.json()["done"] is True
+
+
+async def test_no_upgrade_is_offered_to_a_cheaper_plan(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    # Free costs no more than Pay as you go: it waits for next month.
+    assert "Move to Free" in page.text

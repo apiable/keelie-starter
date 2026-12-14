@@ -97,6 +97,18 @@ class KeelieApi(Protocol):
         cancel_url: str,
         key: str,
     ) -> CheckoutPage: ...
+    async def upgrade(
+        self, subscription_id: str, plan_id: str, consent_ref: str, key: str
+    ) -> Payment: ...
+    async def check_out_upgrade(
+        self,
+        subscription_id: str,
+        plan_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage: ...
     async def create_credential(
         self, subscription_id: str, key: str
     ) -> tuple[CredentialCreated, bool]: ...
@@ -387,6 +399,33 @@ class KeelieClient:
             "cancel_url": cancel_url,
         }
         path = f"/subscriptions/{subscription_id}:check-out-pay"
+        return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
+
+    async def upgrade(
+        self, subscription_id: str, plan_id: str, consent_ref: str, key: str
+    ) -> Payment:
+        """Move to a dearer plan now, for the difference of the days left (`:upgrade`)."""
+        payload: Json = {"plan_id": plan_id, "consent_ref": consent_ref}
+        path = f"/subscriptions/{subscription_id}:upgrade"
+        return await self._read(Payment, "POST", path, body=payload, key=key)
+
+    async def check_out_upgrade(
+        self,
+        subscription_id: str,
+        plan_id: str,
+        consent_ref: str,
+        success_url: str,
+        cancel_url: str,
+        key: str,
+    ) -> CheckoutPage:
+        """The same upgrade on Stripe's own page (`:check-out-upgrade`)."""
+        payload: Json = {
+            "plan_id": plan_id,
+            "consent_ref": consent_ref,
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+        }
+        path = f"/subscriptions/{subscription_id}:check-out-upgrade"
         return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
 
     async def create_credential(
