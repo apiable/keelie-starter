@@ -2,3 +2,6 @@ Keelie Starter
 Copyright 2026 Apiable Oy
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The fonts in src/keelie_starter/static/fonts (Archivo, Source Sans 3 and JetBrains Mono) are
+licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).

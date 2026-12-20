@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     site_name: str = "Daylight API"
     site_tagline: str = "Sunrise, sunset and day length for any place on Earth, on any date."
     accent_color: str = Field("#b45309", pattern=r"^#[0-9a-fA-F]{6}$")
+    # The text on an accent-coloured button. Use a dark colour with a light accent.
+    accent_ink: str = Field("#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    # Light or dark. "auto" follows the visitor's system setting.
+    color_scheme: Literal["auto", "light", "dark"] = "auto"
     database_path: str = "site.db"
 
     # The version of your terms. A Consumer agrees to this exact string before paying.
