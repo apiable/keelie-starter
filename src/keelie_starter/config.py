@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     accent_ink: str = Field("#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
     # Light or dark. "auto" follows the visitor's system setting.
     color_scheme: Literal["auto", "light", "dark"] = "auto"
+    # "keelie" is Keelie's own colours, for keelie.io only. Your site keeps "neutral".
+    palette: Literal["neutral", "keelie"] = "neutral"
     database_path: str = "site.db"
 
     # The version of your terms. A Consumer agrees to this exact string before paying.

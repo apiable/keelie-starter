@@ -1,12 +1,13 @@
 /* The starter's look. Set your colour with ACCENT_COLOR and light or dark with COLOR_SCHEME, or
    replace this file with your own.
 
-   One file, no build step. Tokens first, then layout, then components. The type and palette are
-   Keelie's own: Archivo for headings, Source Sans 3 for text, JetBrains Mono for labels and code,
-   all served from this site (static/fonts, SIL Open Font License 1.1). */
+   One file, no build step. Tokens first, then layout, then components. Archivo for headings,
+   Source Sans 3 for text, JetBrains Mono for labels and code, all served from this site
+   (static/fonts, SIL Open Font License 1.1). The colours are neutral; PALETTE=keelie is for
+   keelie.io only. */
 
 :root {
-  --accent: #1e2a56;
+  --accent: #b45309;
   --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
 
@@ -23,14 +24,14 @@
   --code-ink: #e4e7ea;
   --code-muted: #7f8894;
 
-  --ok: #0f7a5f;
-  --ok-bg: #dff0e9;
+  --ok: #15803d;
+  --ok-bg: #dcfce7;
   --warn: #8a5a00;
   --warn-bg: #fbf0d6;
-  --bad: #b23c0b;
-  --bad-bg: #fae5d8;
-  --info: #1e2a56;
-  --info-bg: #e7eaf4;
+  --bad: #b91c1c;
+  --bad-bg: #fee2e2;
+  --info: #1d4ed8;
+  --info-bg: #dbeafe;
 
   --font: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: "Archivo", ui-sans-serif, system-ui, sans-serif;
@@ -59,6 +60,60 @@
    blocks hold the same values. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --bg: #0e1013;
+    --surface: #16191d;
+    --surface-2: #1e2227;
+    --ink: #eceef0;
+    --ink-2: #c9cdd2;
+    --muted: #8d949c;
+    --line: #23272d;
+    --line-strong: #2f343b;
+    --code-bg: #08090b;
+    --code-ink: #e4e7ea;
+    --code-muted: #7f8894;
+    --ok: #4ade80;
+    --ok-bg: rgb(22 101 52 / 0.35);
+    --warn: #facc15;
+    --warn-bg: rgb(133 77 14 / 0.35);
+    --bad: #f87171;
+    --bad-bg: rgb(153 27 27 / 0.35);
+    --info: #93c5fd;
+    --info-bg: rgb(30 64 175 / 0.35);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -20px rgb(0 0 0 / 0.9);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1013;
+  --surface: #16191d;
+  --surface-2: #1e2227;
+  --ink: #eceef0;
+  --ink-2: #c9cdd2;
+  --muted: #8d949c;
+  --line: #23272d;
+  --line-strong: #2f343b;
+  --code-bg: #08090b;
+  --code-ink: #e4e7ea;
+  --code-muted: #7f8894;
+  --ok: #4ade80;
+  --ok-bg: rgb(22 101 52 / 0.35);
+  --warn: #facc15;
+  --warn-bg: rgb(133 77 14 / 0.35);
+  --bad: #f87171;
+  --bad-bg: rgb(153 27 27 / 0.35);
+  --info: #93c5fd;
+  --info-bg: rgb(30 64 175 / 0.35);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -20px rgb(0 0 0 / 0.9);
+  color-scheme: dark;
+}
+
+/* PALETTE=keelie: Keelie's own colours, for keelie.io. Keep them off other sites: a Provider's site
+   in Keelie's colours reads as Keelie's. */
+:root[data-palette="keelie"] { --ok: #0f7a5f; --ok-bg: #dff0e9; --bad: #b23c0b; --bad-bg: #fae5d8; --info: #1e2a56; --info-bg: #e7eaf4; }
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="keelie"]:not([data-theme="light"]) {
     --bg: #041411;
     --surface: #091d1a;
     --surface-2: #0f2623;
@@ -72,18 +127,13 @@
     --code-muted: #70888c;
     --ok: #5cd6be;
     --ok-bg: #00382f;
-    --warn: #f1c157;
-    --warn-bg: #2b220d;
     --bad: #f1a757;
     --bad-bg: #2f1e0f;
     --info: #4fc3f7;
     --info-bg: #003a4d;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
-    --shadow-lg: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -20px rgb(0 0 0 / 0.9);
-    color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
+:root[data-palette="keelie"][data-theme="dark"] {
   --bg: #041411;
   --surface: #091d1a;
   --surface-2: #0f2623;
@@ -97,15 +147,10 @@
   --code-muted: #70888c;
   --ok: #5cd6be;
   --ok-bg: #00382f;
-  --warn: #f1c157;
-  --warn-bg: #2b220d;
   --bad: #f1a757;
   --bad-bg: #2f1e0f;
   --info: #4fc3f7;
   --info-bg: #003a4d;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -20px rgb(0 0 0 / 0.9);
-  color-scheme: dark;
 }
 
 /* Base */
