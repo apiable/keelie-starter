@@ -178,15 +178,17 @@ class Payment(KeelieModel):
 
 class CheckoutPage(KeelieModel):
     """The answer of `:check-out-top-up` (CheckoutTopUpRead), `:check-out-pay`
-    (SubscriptionCheckoutRead) or `:check-out-upgrade` (SubscriptionCheckoutUpgradeRead): a pack,
-    the month's fee or an upgrade on Stripe's own page."""
+    (SubscriptionCheckoutRead), `:check-out-upgrade` (SubscriptionCheckoutUpgradeRead) or
+    `:check-out-card` (CheckoutCardRead): a pack, the month's fee, an upgrade or a card on
+    Stripe's own page."""
 
     # None when the month is free: there is no page to pay on.
     checkout_session_id: str | None = None
     # Stripe's page. None once the session is complete or expired, or when the month is free.
     url: str | None = None
     status: str | None = None
-    credits: int
+    # None on a card page: saving a card adds no credits.
+    credits: int = 0
     free: bool = False
 
 

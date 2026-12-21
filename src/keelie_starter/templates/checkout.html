@@ -2,15 +2,15 @@
 {% block title %}Payment{% endblock %}
 {% block content %}
 <div class="card narrow">
-  <h1>{% if kind == 'pay' %}Pay for {{ plan.name }}{% elif kind == 'upgrade' %}Upgrade to {{ plan.name }}{% else %}Buy {{ credits_text(credits) }} credits{% endif %}</h1>
+  <h1>{% if kind == 'card' %}Add a card{% elif kind == 'pay' %}Pay for {{ plan.name }}{% elif kind == 'upgrade' %}Upgrade to {{ plan.name }}{% else %}Buy {{ credits_text(credits) }} credits{% endif %}</h1>
   <p class="price">{{ amount }}</p>
-  <p class="small muted">{% if kind == 'pay' %}This month includes {{ credits_text(credits) }} credits.{% elif kind == 'upgrade' %}You move to {{ plan.name }} and get {{ credits_text(credits) }} more credits once your bank says yes.{% else %}{{ credits_text(credits) }} credits are added once your bank says yes.{% endif %}</p>
+  <p class="small muted">{% if kind == 'card' %}Nothing is charged now. The card pays the automatic top-ups you turn on{% if plan.pricing.fee %}, and the monthly fee{% endif %}.{% elif kind == 'pay' %}This month includes {{ credits_text(credits) }} credits.{% elif kind == 'upgrade' %}You move to {{ plan.name }} and get {{ credits_text(credits) }} more credits once your bank says yes.{% else %}{{ credits_text(credits) }} credits are added once your bank says yes.{% endif %}</p>
   {% if settings.demo %}
   <div class="notice">Demo mode: no card and no Stripe. This button does what Stripe and its webhook do.</div>
   <form method="post" action="/demo/subscriptions/{{ subscription_id }}/confirm-payment" data-once>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="return_path" value="{{ return_path }}">
-    <button type="submit">Pay {{ amount }} (demo)</button>
+    <button type="submit">{% if kind == 'card' %}Save card (demo){% else %}Pay {{ amount }} (demo){% endif %}</button>
   </form>
   {% else %}
   <form id="payment-form">
