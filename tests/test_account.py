@@ -6,7 +6,9 @@ import re
 import httpx
 import pytest
 
-from keelie_starter.db import BillingDetails
+from keelie_starter.app import create_app
+from keelie_starter.config import Settings
+from keelie_starter.db import BillingDetails, Database
 from keelie_starter.demo import DemoKeelie, demo_plans
 from tests.conftest import csrf_of, field_of, sign_up, subscribe
 
@@ -46,6 +48,22 @@ async def test_the_home_page_leads_with_what_you_pay(client: httpx.AsyncClient) 
     assert "1 API call = 1,000 credits" in page
     assert "day_length_seconds" in page
     assert "https://daylight.example.com/v1/sun?lat=60.17&amp;lon=24.94" in page
+
+
+async def test_the_home_page_says_what_the_api_does(client: httpx.AsyncClient) -> None:
+    page = (await client.get("/")).text
+    assert "What it does" in page
+    assert "Polar day and night" in page
+
+
+async def test_an_empty_about_hides_the_section(keelie: DemoKeelie) -> None:
+    settings = Settings(keelie_mode="demo", database_path=":memory:", about=[], _env_file=None)
+    app = create_app(settings, keelie, Database(":memory:"))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://site.test"
+    ) as c:
+        page = (await c.get("/")).text
+    assert "What it does" not in page
 
 
 async def test_usage_shows_the_ledger(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:

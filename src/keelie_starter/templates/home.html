@@ -30,6 +30,22 @@
   </section>
 </div>
 
+{% if settings.about %}
+<section class="band" id="about">
+  <div class="wrap">
+    <div class="band-head">
+      <p class="section-title">What it does</p>
+      <h2>{{ settings.about_heading }}</h2>
+    </div>
+    <div class="about">
+      {% for item in settings.about %}
+      <div class="about-item"><h3>{{ item.title }}</h3><p class="muted">{{ item.text }}</p></div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <section class="band">
   <div class="wrap">
     <div class="band-head">

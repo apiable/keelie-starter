@@ -321,6 +321,9 @@ details[open] > summary { margin-bottom: var(--space-2); }
 .band-head h2 { font-size: clamp(1.6rem, 3.4vw, 2.2rem); letter-spacing: -0.025em; line-height: 1.1; }
 .how { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .how .n { width: 34px; height: 24px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-family: var(--mono); font-size: 0.75rem; font-weight: 700; margin-bottom: var(--space-3); }
+.about { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.about-item { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: var(--space-5); border-top: 3px solid var(--accent); }
+.about-item h3 { margin-bottom: var(--space-2); }
 .faq { display: grid; gap: var(--space-5) var(--space-6); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .faq h3 { margin-bottom: var(--space-1); }
 
