@@ -23,10 +23,10 @@
         <p class="small muted">To use another card, buy a pack and tick "Save this card".</p>
       {% else %}
         <p>No card is saved.</p>
-        <p class="small muted">{% if packs %}Tick "Save this card" when you buy a pack, and it can top up your balance by itself.{% else %}Your card is asked for at each payment.{% endif %}</p>
+        <p class="small muted">{% if packs %}You add a card when you buy credits: tick "Save this card for automatic top-ups" before you pay.{% else %}Your card is asked for at each payment.{% endif %}</p>
       {% endif %}
       <p class="small muted">Card payments go through Stripe. We never see your card number.</p>
-      {% if packs and s.status == 'active' %}<div class="push"><a class="button secondary" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a></div>{% endif %}
+      {% if packs and s.status == 'active' %}<div class="push"><a class="button secondary" href="/subscriptions/{{ s.id }}/top-up">{% if s.auto_reload_card_saved %}Buy credits{% else %}Add a card{% endif %}</a></div>{% endif %}
     </div>
   </div>
 
@@ -83,9 +83,12 @@
           <div class="success" style="margin-bottom:12px" role="status">{% if saved == 'auto' %}Saved. {% endif %}On: below {{ credits_text(s.auto_reload.threshold) }} credits, we buy {{ credits_text(s.auto_reload.pack) }} credits.
             {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% elif s.auto_reload_paused == 'spend_limit' %}<br><strong>Paused: you've used your monthly limit.</strong> Raise the limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'auto_top_up_limit' %}<br><strong>Paused: one more pack would take this month's automatic top-ups past your monthly limit.</strong> Raise the limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'no_limit' %}<br><strong>Paused: set a monthly limit to start it again.</strong>{% endif %}</div>
         {% endif %}
-        {% if auto_error %}<div class="error">{{ auto_error }}</div>{% endif %}
+        {% set needs_card = not s.auto_reload_card_saved and not s.auto_reload %}
+        {% if needs_card %}<div class="notice" style="margin-bottom:12px"><strong>Add a card to turn this on.</strong> <a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a> and tick "Save this card for automatic top-ups" before you pay.</div>
+        {% elif auto_error %}<div class="error">{{ auto_error }}</div>{% endif %}
         {% if saved == 'auto' and not s.auto_reload %}<div class="success" role="status">Saved. Automatic top-up is off.</div>{% endif %}
         <form method="post" action="/subscriptions/{{ s.id }}/auto-top-up" data-once>
+          <fieldset {% if needs_card %}disabled{% endif %}>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="turn" value="on">
           <div class="form-row">
@@ -96,6 +99,7 @@
           </div>
           <label class="inline"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree that you charge my saved card for a pack each time my balance falls below this level, up to my monthly limit.</span></label>
           <div class="actions"><button type="submit">{% if s.auto_reload %}Save{% else %}Turn on{% endif %}</button></div>
+          </fieldset>
         </form>
         {% if s.auto_reload %}
         <form method="post" action="/subscriptions/{{ s.id }}/auto-top-up" data-once style="margin-top:8px">
