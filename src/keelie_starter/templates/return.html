@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Checking your payment{% endblock %}
+{% block title %}{% if kind == 'card' %}Saving your card{% else %}Checking your payment{% endif %}{% endblock %}
 {% block content %}
+{% set card = kind == 'card' %}
 <div class="card narrow">
-  <h1 id="headline">Checking your payment</h1>
+  <h1 id="headline">{% if card %}Saving your card{% else %}Checking your payment{% endif %}</h1>
   <p id="message">This takes a few seconds.</p>
-  <p id="next" style="display:none"><a class="button" href="/subscriptions/{{ subscription_id }}/credentials">Go to your credentials</a></p>
+  <p id="next" style="display:none">{% if card %}<a class="button" href="/subscriptions/{{ subscription_id }}/billing#auto-top-up">Set up automatic top-up</a>{% else %}<a class="button" href="/subscriptions/{{ subscription_id }}/credentials">Go to your credentials</a>{% endif %}</p>
 </div>
 <script>
   // Our server reads the subscription from Keelie every two seconds, for a minute at most.
@@ -16,8 +17,8 @@
       if (answer.ok) {
         const state = await answer.json();
         if (state.done) {
-          document.getElementById("headline").textContent = "Thank you";
-          document.getElementById("message").textContent = "Your balance is " + state.balance + " credits.";
+          document.getElementById("headline").textContent = {{ ("Your card is saved" if card else "Thank you") | tojson }};
+          document.getElementById("message").textContent = {{ card | tojson }} ? "Nothing was charged." : "Your balance is " + state.balance + " credits.";
           document.getElementById("next").style.display = "block";
           return;
         }
@@ -26,7 +27,7 @@
     if (Date.now() - started < 60000) {
       setTimeout(check, 2000);
     } else {
-      document.getElementById("headline").textContent = "Your payment is being processed";
+      document.getElementById("headline").textContent = {{ ("Your card is being saved" if card else "Your payment is being processed") | tojson }};
       document.getElementById("message").innerHTML = 'It can take a little longer. <a href="/subscriptions/{{ subscription_id }}">Check your plan again later</a>.';
     }
   }

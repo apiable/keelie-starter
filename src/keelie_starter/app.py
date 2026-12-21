@@ -41,7 +41,7 @@ from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
-NEEDS_CARD = 'Save a card first: buy a pack and tick "Save this card". Then turn this on.'
+NEEDS_CARD = 'Add a card first (Billing, Card: "Add a card"). Then turn this on.'
 REPO_URL = "https://github.com/apiable/keelie-starter"
 
 log = logging.getLogger("keelie_starter")
@@ -562,8 +562,36 @@ def create_app(
             payments=payments,
             suggestion=suggestion,
             saved=request.query_params.get("saved", ""),
+            # One "Add a card" click: a double click sends the same, so it gets the same page.
+            card_attempt=secrets.token_hex(8),
             **({"details": db.billing_details(user.id)} | context),
         )
+
+    @app.post("/subscriptions/{subscription_id}/card")
+    async def add_card(
+        request: Request, subscription_id: str, csrf: str = Form(), attempt: str = Form()
+    ) -> Response:
+        """Send the Consumer to Stripe's own page to save a card. They pay nothing. Stripe sends
+        them back to the return page, which waits for Keelie to record the card."""
+        check_csrf(request, csrf)
+        user = current_user(request)
+        owned(user, subscription_id)
+        if len(attempt) != 16 or any(c not in "0123456789abcdef" for c in attempt):
+            raise NotYours
+        return_path = f"/subscriptions/{subscription_id}/return?kind=card"
+        try:
+            page = await keelie.check_out_card(
+                subscription_id,
+                success_url=f"{site_url}{return_path}",
+                cancel_url=f"{site_url}/subscriptions/{subscription_id}/billing",
+                key=action_key(key_namespace, "card", subscription_id, attempt),
+            )
+        except KeelieError as error:
+            if error.code == "payments-not-ready":
+                return payments_paused(request, error)
+            raise
+        log.info("card page started for %s", subscription_id)
+        return RedirectResponse(page.url or return_path, status_code=303)
 
     @app.post("/subscriptions/{subscription_id}/limit")
     async def set_limit(
@@ -991,7 +1019,9 @@ def create_app(
                 f"/subscriptions/{subscription_id}/return?{urlencode(query)}", status_code=303
             )
         state_url = f"/subscriptions/{subscription_id}/state?{urlencode(query)}"
-        return page(request, "return.html", subscription_id=subscription_id, state_url=state_url)
+        return page(
+            request, "return.html", subscription_id=subscription_id, state_url=state_url, kind=kind
+        )
 
     @app.get("/subscriptions/{subscription_id}/state")
     async def payment_state(
@@ -1002,6 +1032,8 @@ def create_app(
         owned(user, subscription_id)
         subscription = await keelie.get_subscription(subscription_id)
         done = subscription.status == "active"
+        if kind == "card":
+            done = subscription.auto_reload_card_saved
         if kind == "upgrade":
             done = subscription.plan_id == request.query_params.get("plan")
         if kind == "top-up" and n is not None:

@@ -444,6 +444,36 @@ class DemoKeelie:
             credits=page.credits,
         )
 
+    async def check_out_card(
+        self, subscription_id: str, success_url: str, cancel_url: str, key: str
+    ) -> CheckoutPage:
+        session_id = self._checkout_replies.get(key)
+        if session_id is None:
+            sub = self._sub(subscription_id)
+            if sub.status != "active":
+                raise KeelieError(
+                    409, "subscription-not-active", "Only an active plan saves a card.", None
+                )
+            plan = await self.get_plan(sub.plan_id)
+            session_id = f"cs_demo_{secrets.token_hex(8)}"
+            self.checkouts[session_id] = DemoCheckout(
+                subscription_id=sub.id,
+                credits=0,
+                amount_minor=0,
+                currency=plan.currency,
+                success_url=success_url,
+                cancel_url=cancel_url,
+                kind="card",
+            )
+            self._pending[sub.id] = _Pending("card", 0, True)
+            self._checkout_replies[key] = session_id
+        page = self.checkouts[session_id]
+        return CheckoutPage(
+            checkout_session_id=session_id,
+            url=None if page.complete else f"/demo/checkout/{session_id}",
+            status="complete" if page.complete else "open",
+        )
+
     async def check_out_pay(
         self,
         subscription_id: str,
@@ -561,7 +591,10 @@ class DemoKeelie:
             return
         sub = self._sub(subscription_id)
         stripe_ref = f"pi_demo_{secrets.token_hex(8)}"
-        if pending.kind == "pay":
+        if pending.kind == "card":
+            # A card saved for nothing: no payment, no credits.
+            sub.card_saved = True
+        elif pending.kind == "pay":
             self._move(sub, "grant", Decimal(pending.credits), None)
             sub.status = "active"
             sub.paid_period = datetime.now(UTC).strftime("%Y-%m")

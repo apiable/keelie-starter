@@ -162,6 +162,55 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
     assert keelie.subscriptions[sid].spend_cap is None
 
 
+async def test_a_card_is_added_for_nothing_and_turns_the_top_up_on(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    token = await csrf(client)
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "No card is saved." in billing
+    attempt = billing.split('name="attempt" value="')[1].split('"')[0]
+
+    started = await client.post(
+        f"/subscriptions/{sid}/card", data={"csrf": token, "attempt": attempt}
+    )
+    assert started.status_code == 303
+    demo_page = await client.get(started.headers["location"])
+    assert "Nothing is charged now." in demo_page.text
+    # A double click gets the same page.
+    again = await client.post(
+        f"/subscriptions/{sid}/card", data={"csrf": token, "attempt": attempt}
+    )
+    assert again.headers["location"] == started.headers["location"]
+    balance = keelie.subscriptions[sid].balance
+
+    saved = await client.post(
+        f"/demo/subscriptions/{sid}/confirm-payment",
+        data={"csrf": token, "return_path": f"/subscriptions/{sid}/return?kind=card"},
+    )
+    assert saved.status_code == 303
+    state = (await client.get(f"/subscriptions/{sid}/state?kind=card")).json()
+    assert state["done"] is True
+    assert keelie.subscriptions[sid].balance == balance
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "A card is saved." in billing
+    assert "Add a card to turn this on" not in billing
+
+
+async def test_a_card_attempt_that_is_not_ours_is_refused(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    token = await csrf(client)
+
+    bad = await client.post(f"/subscriptions/{sid}/card", data={"csrf": token, "attempt": "x"})
+
+    assert bad.status_code == 404
+    assert keelie.checkouts == {}
+
+
 async def test_automatic_top_up_needs_a_card_and_a_limit(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:

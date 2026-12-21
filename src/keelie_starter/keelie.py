@@ -97,6 +97,9 @@ class KeelieApi(Protocol):
         cancel_url: str,
         key: str,
     ) -> CheckoutPage: ...
+    async def check_out_card(
+        self, subscription_id: str, success_url: str, cancel_url: str, key: str
+    ) -> CheckoutPage: ...
     async def upgrade(
         self, subscription_id: str, plan_id: str, consent_ref: str, key: str
     ) -> Payment: ...
@@ -399,6 +402,14 @@ class KeelieClient:
             "cancel_url": cancel_url,
         }
         path = f"/subscriptions/{subscription_id}:check-out-pay"
+        return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
+
+    async def check_out_card(
+        self, subscription_id: str, success_url: str, cancel_url: str, key: str
+    ) -> CheckoutPage:
+        """Save a card on Stripe's own page, for nothing (`:check-out-card`)."""
+        payload: Json = {"success_url": success_url, "cancel_url": cancel_url}
+        path = f"/subscriptions/{subscription_id}:check-out-card"
         return await self._read(CheckoutPage, "POST", path, body=payload, key=key)
 
     async def upgrade(
