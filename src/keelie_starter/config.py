@@ -38,10 +38,46 @@ class Settings(BaseSettings):
     site_name: str = "Daylight API"
     site_tagline: str = "Sunrise, sunset and day length for any place on Earth, on any date."
     accent_color: str = Field("#b45309", pattern=r"^#[0-9a-fA-F]{6}$")
+    # The text on an accent-coloured button. Use a dark colour with a light accent.
+    accent_ink: str = Field("#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    # Light or dark. "auto" follows the visitor's system setting.
+    color_scheme: Literal["auto", "light", "dark"] = "auto"
+    # "keelie" is Keelie's own colours, for keelie.io only. Your site keeps "neutral".
+    palette: Literal["neutral", "keelie"] = "neutral"
     database_path: str = "site.db"
 
     # The version of your terms. A Consumer agrees to this exact string before paying.
     terms_version: str = "2026-11-23"
+
+    # What your API does, for the home page: a heading and a few points, each a title and a line.
+    # In .env, ABOUT is JSON: [{"title": "...", "text": "..."}]. An empty list hides the section.
+    about_heading: str = "Everything about the sun's day, from one call"
+    about: list[dict[str, str]] = [
+        {
+            "title": "Sunrise and sunset",
+            "text": "Times in UTC for any latitude and longitude, to the second.",
+        },
+        {
+            "title": "Day length and solar noon",
+            "text": "How long the sun is up, and when it stands highest in the sky.",
+        },
+        {
+            "title": "Any date",
+            "text": "Past or future. Plan next June's shoot, or check last winter's light.",
+        },
+        {
+            "title": "Polar day and night",
+            "text": "Inside the polar circles, the answer says when the sun doesn't rise or set.",
+        },
+        {
+            "title": "Computed, not looked up",
+            "text": "From NOAA's solar formulas. No data source, so no gaps and no third-party terms.",
+        },
+        {
+            "title": "One GET, plain JSON",
+            "text": "One route, one answer. Any HTTP client in any language can call it.",
+        },
+    ]
 
     # Your own words for each scope of your plans. Keelie names a scope; you explain it.
     scope_words: dict[str, str] = {

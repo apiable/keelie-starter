@@ -48,7 +48,7 @@ credential. Each of the three demo plans shows one way to sell:
 2. Register your product from its OpenAPI file, then make and publish its plans.
 3. Copy `.env.example` to `.env`. Set `KEELIE_MODE=live`, your admin credential, your org id and
    your product id.
-4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `SCOPE_WORDS`. Set
+4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `COLOR_SCHEME`, `SCOPE_WORDS`. Say what your API does in `ABOUT_HEADING` and `ABOUT`. Set
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
    `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
    call answers (the home page shows it), `CREDIT_WORDS` to what one credit buys, such as
@@ -83,7 +83,7 @@ They come from Keelie's consumer-site guide. Keep them when you change the code.
 
 | To change | Edit |
 |---|---|
-| Colours and type | `src/keelie_starter/static/site.css`, or `ACCENT_COLOR` |
+| Colours and type | `src/keelie_starter/static/site.css`, or `ACCENT_COLOR`, `ACCENT_INK` and `COLOR_SCHEME` |
 | Pages and words | `src/keelie_starter/templates/` |
 | The login | Set `OIDC_ISSUER` to use your own OpenID Connect login, such as Auth0, Okta, Entra ID or Keycloak. Then agents such as Claude can sign in for your customers: see [docs/agent-sign-in.md](docs/agent-sign-in.md). Without it, the site keeps its own email and password accounts (`app.py` and `db.py`). |
 | The database | `src/keelie_starter/db.py`. SQLite keeps the starter to one file. |

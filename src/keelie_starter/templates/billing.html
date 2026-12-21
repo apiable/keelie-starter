@@ -94,7 +94,7 @@
             <div><label for="pack">Buy</label>
               <select id="pack" name="pack">{% for pack in packs %}<option value="{{ pack.credits }}" {% if s.auto_reload and s.auto_reload.pack == pack.credits %}selected{% endif %}>{{ credits_text(pack.credits) }} credits for {{ money(pack.price, plan.currency) }}</option>{% endfor %}</select></div>
           </div>
-          <label class="inline"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> I agree that you charge my saved card for a pack each time my balance falls below this level, up to my monthly limit.</label>
+          <label class="inline"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree that you charge my saved card for a pack each time my balance falls below this level, up to my monthly limit.</span></label>
           <div class="actions"><button type="submit">{% if s.auto_reload %}Save{% else %}Turn on{% endif %}</button></div>
         </form>
         {% if s.auto_reload %}
