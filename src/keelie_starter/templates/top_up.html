@@ -20,7 +20,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="credits" value="{{ pack.credits }}">
         <input type="hidden" name="n" value="{{ n }}">
-        <label class="inline small"><input type="checkbox" name="save_card" value="yes"> <span>Save this card for automatic top-ups</span></label>
+        <label class="inline small"><input type="checkbox" name="save_card" value="yes"{% if save_ticked %} checked{% endif %}> <span>Save this card for automatic top-ups</span></label>
         <button class="wide" type="submit">Buy for {{ price(pack.price, plan.currency) }}</button>
       </form>
     </div>

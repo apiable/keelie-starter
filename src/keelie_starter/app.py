@@ -879,7 +879,18 @@ def create_app(
         subscription = await keelie.get_subscription(subscription_id)
         plan = await keelie.get_plan(link.plan_id)
         n = db.top_up_count(subscription_id)
-        return page(request, "top_up.html", tab="", subscription=subscription, plan=plan, n=n)
+        # Sent here to turn on automatic top-up: saving the card is what they came for, so the
+        # box starts ticked. Everywhere else it starts empty: a saved card needs a clear yes.
+        for_auto = request.query_params.get("for") == "auto-top-up"
+        return page(
+            request,
+            "top_up.html",
+            tab="",
+            subscription=subscription,
+            plan=plan,
+            n=n,
+            save_ticked=for_auto and not subscription.auto_reload_card_saved,
+        )
 
     @app.post("/subscriptions/{subscription_id}/top-up")
     async def top_up(
