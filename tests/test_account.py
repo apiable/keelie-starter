@@ -198,6 +198,24 @@ async def test_a_card_is_added_for_nothing_and_turns_the_top_up_on(
     assert "Add a card to turn this on" not in billing
 
 
+async def test_save_this_card_starts_ticked_only_when_coming_to_turn_on_top_up(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert f"/subscriptions/{sid}/top-up?for=auto-top-up" in billing
+
+    plain = (await client.get(f"/subscriptions/{sid}/top-up")).text
+    from_auto = (await client.get(f"/subscriptions/{sid}/top-up?for=auto-top-up")).text
+
+    assert 'value="yes" checked' not in plain
+    assert 'value="yes" checked' in from_auto
+    await buy_pack(client, sid, "10000", save=True)
+    saved = (await client.get(f"/subscriptions/{sid}/top-up?for=auto-top-up")).text
+    assert 'value="yes" checked' not in saved
+
+
 async def test_a_card_attempt_that_is_not_ours_is_refused(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:
