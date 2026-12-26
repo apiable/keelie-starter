@@ -171,6 +171,10 @@ async def test_a_card_is_added_for_nothing_and_turns_the_top_up_on(
     billing = (await client.get(f"/subscriptions/{sid}/billing")).text
     assert "No card is saved." in billing
     attempt = billing.split('name="attempt" value="')[1].split('"')[0]
+    # The automatic top-up's notice starts the same page, not a jump to the Card box.
+    notice = billing.split("Add a card to turn this on.")[1].split("</div>")[0]
+    assert f'action="/subscriptions/{sid}/card"' in notice
+    assert 'href="#card"' not in billing
 
     started = await client.post(
         f"/subscriptions/{sid}/card", data={"csrf": token, "attempt": attempt}
