@@ -472,3 +472,33 @@ async def test_free_to_pay_as_you_go_switches_now_for_nothing(
     assert moved.status_code == 303
     sub = keelie.subscriptions[sid]
     assert (sub.plan_id, sub.balance, sub.card_saved) == (PAYG, balance, False)
+
+
+async def test_billing_offers_a_pack_until_one_is_bought(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    free = subscription_id_of(await subscribe(client, FREE))
+    assert (
+        "/top-up"
+        not in (await client.get(f"/subscriptions/{free}/billing")).text.split(
+            "Payments for packs"
+        )[1]
+    ), "Free sells no packs"
+
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert (
+        f'No packs bought yet.<br><a href="/subscriptions/{sid}/top-up">Buy credits</a>' in billing
+    )
+
+    payg = keelie.plans[PAYG]
+    one_pack = payg.pricing.model_copy(update={"credit_packs": payg.pricing.credit_packs[:1]})
+    keelie.plans[PAYG] = payg.model_copy(update={"pricing": one_pack})
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert ">Buy 10,000 credits for $2.00</a>" in billing
+
+    await buy_pack(client, sid, "10000", save=False)
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "No packs bought yet." not in billing
+    assert f'Newest first · <a href="/subscriptions/{sid}/top-up">Buy credits</a>' in billing
