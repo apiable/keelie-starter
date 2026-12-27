@@ -101,7 +101,7 @@
 
     <div class="card" id="limit">
       <h2>Usage limit</h2>
-      <p class="small muted">The most credits your code may use in a calendar month (UTC). At the limit, your code gets no new tokens until the 1st. It's a brake, not a bill, and you don't need one for automatic top-up.</p>
+      <p class="small muted">Stops your code when it has used this many credits in a month.</p>
       {% if limit_error %}<div class="error">{{ limit_error }}</div>{% endif %}
       {% if saved == 'limit' %}<div class="success" role="status">{% if s.spend_cap is not none %}Saved. Your usage limit is {{ credits_text(s.spend_cap) }} credits a month, and we warn you at {{ s.spend_alert_percent }}%.{% else %}Saved. You have no usage limit.{% endif %}</div>{% endif %}
       <form method="post" action="/subscriptions/{{ s.id }}/limit" data-once>
