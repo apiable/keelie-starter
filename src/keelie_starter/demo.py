@@ -336,14 +336,18 @@ class DemoKeelie:
                 plan = await self.get_plan(sub.plan_id)
                 if settings.pack not in {p.credits for p in plan.pricing.credit_packs}:
                     raise KeelieError(422, "pack-not-sold", "The plan sells no such pack.", None)
-                if not sub.card_saved or sub.spend_cap is None:
+                # As Keelie: no `monthly_limit` takes the usage limit, and a pack must fit.
+                limit = settings.monthly_limit
+                if limit is None and sub.spend_cap is not None:
+                    limit = int(sub.spend_cap)
+                if not sub.card_saved or limit is None or settings.pack > limit:
                     raise KeelieError(
                         409,
                         "auto-reload-not-ready",
-                        "Save a card and set a monthly limit first.",
+                        "Save a card, and send a monthly limit with room for one pack.",
                         None,
                     )
-                sub.auto_reload = settings
+                sub.auto_reload = settings.model_copy(update={"monthly_limit": limit})
         return self._read(sub)
 
     async def ledger(self, subscription_id: str) -> list[LedgerEntry]:
