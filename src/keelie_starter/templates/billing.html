@@ -37,7 +37,8 @@
   </div>
 
   <div class="card">
-    <div class="card-head"><h2>Payments for packs</h2><span class="small muted">Newest first</span></div>
+    {% set can_buy = s.status == 'active' and packs %}
+    <div class="card-head"><h2>Payments for packs</h2>{% if payments %}<span class="small muted">Newest first{% if can_buy %} · <a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% endif %}</span>{% endif %}</div>
     {% if payments %}
     <div class="table-wrap"><table>
       <tr><th>Date</th><th>What</th><th class="num">Price</th><th>Reference</th></tr>
@@ -52,7 +53,7 @@
     </table></div>
     <p class="fine" style="margin-top:12px">Prices are today's list prices, before any tax. Your bank statement shows the exact amount.</p>
     {% else %}
-    <p class="empty">No packs bought yet.</p>
+    <p class="empty">No packs bought yet.{% if can_buy %}<br><a href="/subscriptions/{{ s.id }}/top-up">{% if packs | length == 1 %}Buy {{ credits_text(packs[0].credits) }} credits for {{ money(packs[0].price, plan.currency) }}{% else %}Buy credits{% endif %}</a>{% endif %}</p>
     {% endif %}
   </div>
 
