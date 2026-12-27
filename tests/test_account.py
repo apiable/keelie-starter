@@ -10,6 +10,7 @@ from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database
 from keelie_starter.demo import DemoKeelie, demo_plans
+from keelie_starter.models import AutoReloadSettings
 from tests.conftest import csrf_of, field_of, sign_up, subscribe
 
 FREE, PRO, PAYG = (plan.id for plan in demo_plans())
@@ -85,21 +86,22 @@ async def test_a_plan_change_waits_for_next_month_and_can_be_taken_back(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:
     await sign_up(client)
-    sid = subscription_id_of(await subscribe(client, FREE))
+    # Free grants credits each month, so a move to it waits for the 1st.
+    sid = subscription_id_of(await subscribe(client, PAYG))
     page = await client.get(f"/subscriptions/{sid}/plan")
-    assert "Move to Pay as you go" in page.text
+    assert "Move to Free" in page.text
 
     moved = await client.post(
-        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": PAYG}
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": FREE}
     )
     assert moved.status_code == 303
-    assert keelie.subscriptions[sid].pending_plan_id == PAYG
-    assert keelie.subscriptions[sid].plan_id == FREE
+    assert keelie.subscriptions[sid].pending_plan_id == FREE
+    assert keelie.subscriptions[sid].plan_id == PAYG
     page = await client.get(f"/subscriptions/{sid}/plan")
-    assert "Stay on Free" in page.text
+    assert "Stay on Pay as you go" in page.text
 
     await client.post(
-        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": FREE}
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": PAYG}
     )
     assert keelie.subscriptions[sid].pending_plan_id is None
 
@@ -149,12 +151,12 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
         data={"csrf": token, "spend_cap": "1,000", "alert_percent": "90"},
     )
     shown = (await client.get(saved.headers["location"])).text
-    assert "Saved. Your limit is 1,000 credits a month, and we warn you at 90%." in shown
+    assert "Saved. Your usage limit is 1,000 credits a month, and we warn you at 90%." in shown
     assert str(keelie.subscriptions[sid].spend_cap) == "1000"
     assert keelie.subscriptions[sid].spend_alert_percent == 90
     keelie.use(sid, 950)
     page = await client.get(f"/subscriptions/{sid}")
-    assert "of your monthly limit" in page.text
+    assert "of your usage limit" in page.text
 
     await client.post(
         f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "", "alert_percent": "90"}
@@ -233,7 +235,7 @@ async def test_a_card_attempt_that_is_not_ours_is_refused(
     assert keelie.checkouts == {}
 
 
-async def test_automatic_top_up_needs_a_card_and_a_limit(
+async def test_automatic_top_up_needs_a_card_and_no_usage_limit(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:
     await sign_up(client)
@@ -244,8 +246,14 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
         "turn": "on",
         "threshold": "1000",
         "pack": "10000",
+        "packs_a_month": "3",
         "agree": "2026-11-23",
     }
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    # One form: the level, the pack and how many packs a month, three to start.
+    form = billing.split('id="auto-top-up"')[1].split('id="limit"')[0]
+    assert 'name="packs_a_month"' in form and '<option value="3" selected>3 packs a month' in form
+    assert "Set a monthly limit" not in billing
 
     no_box = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on | {"agree": ""})
     assert no_box.status_code == 422
@@ -255,22 +263,22 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
     assert "Add a card to turn this on" in not_ready.text
     assert "<fieldset disabled>" in not_ready.text
 
-    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
-    still = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
-    assert "Add a card to turn this on" in still.text
+    none = await client.post(
+        f"/subscriptions/{sid}/auto-top-up", data=turn_on | {"packs_a_month": "0"}
+    )
+    assert none.status_code == 404
 
+    # A saved card is all it needs: no usage limit.
     await buy_pack(client, sid, "10000", save=True)
-    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": ""})
-    no_limit = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
-    assert "Set a monthly limit first" in no_limit.text
-    await client.post(f"/subscriptions/{sid}/limit", data={"csrf": token, "spend_cap": "50000"})
     on = await client.post(f"/subscriptions/{sid}/auto-top-up", data=turn_on)
     assert on.status_code == 303
     auto = keelie.subscriptions[sid].auto_reload
-    assert auto is not None and auto.pack == 10_000
+    assert auto is not None and (auto.pack, auto.monthly_limit) == (10_000, 30_000)
+    assert keelie.subscriptions[sid].spend_cap is None
 
     billing = (await client.get(f"/subscriptions/{sid}/billing")).text
     assert "A card is saved" in billing
+    assert "up to 30,000 credits a month" in billing
     assert "pi_demo_" in billing
     assert "$2.00" in billing
     assert "Paused" not in billing
@@ -278,7 +286,11 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
     # keelie says why it buys nothing, and the page says it in plain words.
     keelie.subscriptions[sid].paused = "auto_top_up_limit"
     paused = (await client.get(f"/subscriptions/{sid}/billing")).text
-    assert "Paused: one more pack would take this month" in paused
+    assert "Paused: we bought all the packs you allowed this month" in paused
+    keelie.subscriptions[sid].paused = "spend_limit"
+    paused = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "Paused: you've reached your usage limit" in paused
+    keelie.subscriptions[sid].paused = None
 
     # A pack the automatic top-up bought reads as one, apart from the packs the user bought.
     keelie.auto_top_up(sid, 10_000)
@@ -288,6 +300,21 @@ async def test_automatic_top_up_needs_a_card_and_a_limit(
 
     await client.post(f"/subscriptions/{sid}/auto-top-up", data={"csrf": token, "turn": "off"})
     assert keelie.subscriptions[sid].auto_reload is None
+
+
+async def test_a_keelie_with_no_monthly_limit_still_reads(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    """A Keelie from before the monthly limit sends `auto_reload` without it."""
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=True)
+    keelie.subscriptions[sid].auto_reload = AutoReloadSettings(threshold=1000, pack=10_000)
+
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+
+    assert "On: below 1,000 credits, we buy 10,000 credits." in billing
+    assert '<option value="3" selected>' in billing
 
 
 async def test_billing_details(client: httpx.AsyncClient, app: object) -> None:
@@ -360,7 +387,7 @@ async def test_an_upgrade_on_stripes_page_moves_the_plan_once_paid(
     page = await client.get(f"/subscriptions/{sid}/plan")
     # Pro costs more each month: it is an upgrade now, with today's price on the button.
     assert "Upgrade now · $" in page.text
-    assert "Move to Pay as you go" in page.text
+    assert "Switch now · nothing to pay" in page.text
     form = {"csrf": csrf_of(page.text), "plan_id": PRO}
 
     refused = await client.post(f"/subscriptions/{sid}/upgrade", data=form)
@@ -423,3 +450,25 @@ async def test_no_upgrade_is_offered_to_a_cheaper_plan(
     page = await client.get(f"/subscriptions/{sid}/plan")
     # Free costs no more than Pay as you go: it waits for next month.
     assert "Move to Free" in page.text
+
+
+async def test_free_to_pay_as_you_go_switches_now_for_nothing(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    """Keelie moves a plan that costs nothing more and grants no credits at once."""
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    balance = keelie.subscriptions[sid].balance
+    page = (await client.get(f"/subscriptions/{sid}/plan")).text
+    assert "Switch now · nothing to pay" in page
+    # Pro has a fee: still an upgrade with a price.
+    assert "Upgrade now · $" in page
+
+    moved = await client.post(
+        f"/subscriptions/{sid}/upgrade",
+        data={"csrf": csrf_of(page), "plan_id": PAYG, "agree": "2026-11-23"},
+    )
+
+    assert moved.status_code == 303
+    sub = keelie.subscriptions[sid]
+    assert (sub.plan_id, sub.balance, sub.card_saved) == (PAYG, balance, False)

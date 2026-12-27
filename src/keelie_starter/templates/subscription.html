@@ -19,7 +19,7 @@
     <div class="info">You move to <strong>{{ pending.name }}</strong> at the start of next month. <a href="/subscriptions/{{ s.id }}/plan">Change that</a>.</div>
   {% endif %}
   {% if s.spend_alert_reached %}
-    <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your monthly limit. At the limit, your code gets no new tokens until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+    <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your usage limit. At the limit, your code gets no new tokens until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
   {% endif %}
 
   <div class="stat-grid">
@@ -34,10 +34,10 @@
       {% if s.spend_cap is not none %}
         {% set cap = s.spend_cap | float %}
         {% set used = s.spent_this_month | float %}
-        <div class="note">of a {{ credits_text(s.spend_cap) }} credit monthly limit</div>
+        <div class="note">of a {{ credits_text(s.spend_cap) }} credit usage limit</div>
         <div class="meter {% if s.spend_alert_reached %}warn{% endif %}"><span style="width: {{ [100, (used * 100 / cap) if cap else 100] | min }}%"></span></div>
       {% else %}
-        <div class="note">No monthly limit. <a href="/subscriptions/{{ s.id }}/billing#limit">Set one</a></div>
+        <div class="note">No usage limit. <a href="/subscriptions/{{ s.id }}/billing#limit">Set one</a></div>
       {% endif %}
     </div>
     <div class="stat">

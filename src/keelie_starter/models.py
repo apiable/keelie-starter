@@ -77,6 +77,9 @@ LedgerEntryType = Literal["grant", "expiry", "topup", "burn", "adjustment", "ref
 class AutoReloadSettings(KeelieModel):
     threshold: int
     pack: int
+    # The most credits Keelie buys by itself in a UTC month. Only the automatic top-ups count,
+    # and the usage limit (`spend_cap`) does not bound them. None from a Keelie that has none.
+    monthly_limit: int | None = None
 
 
 class Subscription(KeelieModel):
@@ -92,7 +95,7 @@ class Subscription(KeelieModel):
     pending_plan_id: str | None = None
     # True after `:cancel`: it ends at the end of this month.
     cancel_at_period_end: bool = False
-    # Credits used this UTC month, and the Consumer's own monthly limit (None: no limit).
+    # Credits used this UTC month, and the Consumer's own usage limit (None: no limit).
     spent_this_month: str = "0"
     spend_cap: str | None = None
     spend_alert_percent: int = 80

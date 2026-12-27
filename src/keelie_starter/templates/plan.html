@@ -42,8 +42,13 @@
           <form method="post" action="/subscriptions/{{ s.id }}/upgrade" data-once>
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="plan_id" value="{{ other.id }}">
+            {% if other.id in free_moves %}
+            <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree to the <a href="/terms">terms</a>.</span></label>
+            <button class="wide" type="submit">Switch now · nothing to pay</button>
+            {% else %}
             <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree to the <a href="/terms">terms</a>, and to the new monthly fee from 1 {{ next_month }}.</span></label>
             <button class="wide" type="submit">Upgrade now · {{ upgrades[other.id] }} today</button>
+            {% endif %}
           </form>
           {% elif other.id == pending_id %}
             <span class="status pending">Starts 1 {{ next_month }}</span>

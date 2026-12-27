@@ -43,6 +43,8 @@ HERE = Path(__file__).parent
 COOKIE = "site_session"
 NEEDS_CARD = 'Add a card first (Billing, Card: "Add a card"). Then turn this on.'
 REPO_URL = "https://github.com/apiable/keelie-starter"
+# The most packs a month the automatic top-up form offers, unless one is saved already.
+MAX_PACKS_A_MONTH = 12
 
 log = logging.getLogger("keelie_starter")
 
@@ -521,7 +523,7 @@ def create_app(
             month=month,
         )
 
-    # Billing: payments, the monthly limit, the automatic top-up and the billing details.
+    # Billing: payments, the automatic top-up, the usage limit and the billing details.
 
     @app.get("/subscriptions/{subscription_id}/billing", response_class=HTMLResponse)
     async def billing_page(request: Request, subscription_id: str) -> Response:
@@ -552,6 +554,11 @@ def create_app(
             suggestion = (smallest, "the size of the smallest pack")
         else:
             suggestion = None
+        # How many packs a month the automatic top-up may buy: what it has, or three to start.
+        auto = subscription.auto_reload
+        packs_a_month = 3
+        if auto is not None and auto.monthly_limit is not None:
+            packs_a_month = max(1, auto.monthly_limit // auto.pack)
         return page(
             request,
             "billing.html",
@@ -561,6 +568,8 @@ def create_app(
             plan=plan,
             payments=payments,
             suggestion=suggestion,
+            packs_a_month=packs_a_month,
+            packs_a_month_choices=sorted({*range(1, MAX_PACKS_A_MONTH + 1), packs_a_month}),
             saved=request.query_params.get("saved", ""),
             # One "Add a card" click: a double click sends the same, so it gets the same page.
             card_attempt=secrets.token_hex(8),
@@ -623,6 +632,7 @@ def create_app(
         turn: str = Form(),
         threshold: int = Form(0),
         pack: int = Form(0),
+        packs_a_month: int = Form(3),
         agree: str = Form(""),
     ) -> Response:
         check_csrf(request, csrf)
@@ -633,15 +643,18 @@ def create_app(
         if turn == "off":
             await keelie.update_subscription(subscription_id, {"auto_reload": None})
             return back
-        if pack not in {p.credits for p in plan.pricing.credit_packs} or threshold < 0:
+        sold = {p.credits for p in plan.pricing.credit_packs}
+        if pack not in sold or threshold < 0 or not 1 <= packs_a_month <= 1000:
             raise NotYours
         if agree != settings.terms_version:
             error = "Tick the box to agree to automatic charges."
             return await billing(request, user, subscription, plan, 422, auto_error=error)
         db.add_consent(subscription_id, f"auto-top-up:{settings.terms_version}")
+        # Keelie never buys more than this in a month by itself. The usage limit is apart.
         wanted: dict[str, object] = {
             "threshold": threshold,
             "pack": pack,
+            "monthly_limit": pack * packs_a_month,
             "consent_ref": settings.terms_version,
         }
         try:
@@ -649,10 +662,9 @@ def create_app(
         except KeelieError as error:
             # Keelie's detail is written for the Provider's developers. Say it in the user's words.
             if error.code == "auto-reload-not-ready":
-                if not subscription.auto_reload_card_saved:
-                    words = NEEDS_CARD
-                else:
-                    words = "Set a monthly limit first. Then turn this on."
+                words = NEEDS_CARD
+                if subscription.auto_reload_card_saved:
+                    words = "Allow at least one pack a month."
                 return await billing(request, user, subscription, plan, 409, auto_error=words)
             if error.code == "pack-not-sold":
                 words = "That pack isn't for sale any more. Choose another."
@@ -717,6 +729,8 @@ def create_app(
             plan=plan,
             others=others,
             upgrades=upgrade_costs(subscription, plan, others),
+            # Plans that cost nothing more: they start today with nothing to pay.
+            free_moves={o.id for o in others if o.pricing.fee == plan.pricing.fee},
             pending_id=subscription.pending_plan_id,
             next_month=display.month_text(next_month()),
             error=error,
@@ -736,6 +750,8 @@ def create_app(
             )
             for other in others
             if other.pricing.fee > plan.pricing.fee
+            # The same fee and no monthly credits: Keelie moves it now, for nothing.
+            or (other.pricing.fee == plan.pricing.fee and other.pricing.credits_per_period == 0)
         }
 
     @app.post("/subscriptions/{subscription_id}/change-plan")
