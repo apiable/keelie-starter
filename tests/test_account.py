@@ -86,21 +86,22 @@ async def test_a_plan_change_waits_for_next_month_and_can_be_taken_back(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:
     await sign_up(client)
-    sid = subscription_id_of(await subscribe(client, FREE))
+    # Free grants credits each month, so a move to it waits for the 1st.
+    sid = subscription_id_of(await subscribe(client, PAYG))
     page = await client.get(f"/subscriptions/{sid}/plan")
-    assert "Move to Pay as you go" in page.text
+    assert "Move to Free" in page.text
 
     moved = await client.post(
-        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": PAYG}
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": FREE}
     )
     assert moved.status_code == 303
-    assert keelie.subscriptions[sid].pending_plan_id == PAYG
-    assert keelie.subscriptions[sid].plan_id == FREE
+    assert keelie.subscriptions[sid].pending_plan_id == FREE
+    assert keelie.subscriptions[sid].plan_id == PAYG
     page = await client.get(f"/subscriptions/{sid}/plan")
-    assert "Stay on Free" in page.text
+    assert "Stay on Pay as you go" in page.text
 
     await client.post(
-        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": FREE}
+        f"/subscriptions/{sid}/change-plan", data={"csrf": csrf_of(page.text), "plan_id": PAYG}
     )
     assert keelie.subscriptions[sid].pending_plan_id is None
 
@@ -386,7 +387,7 @@ async def test_an_upgrade_on_stripes_page_moves_the_plan_once_paid(
     page = await client.get(f"/subscriptions/{sid}/plan")
     # Pro costs more each month: it is an upgrade now, with today's price on the button.
     assert "Upgrade now · $" in page.text
-    assert "Move to Pay as you go" in page.text
+    assert "Switch now · nothing to pay" in page.text
     form = {"csrf": csrf_of(page.text), "plan_id": PRO}
 
     refused = await client.post(f"/subscriptions/{sid}/upgrade", data=form)
@@ -449,3 +450,25 @@ async def test_no_upgrade_is_offered_to_a_cheaper_plan(
     page = await client.get(f"/subscriptions/{sid}/plan")
     # Free costs no more than Pay as you go: it waits for next month.
     assert "Move to Free" in page.text
+
+
+async def test_free_to_pay_as_you_go_switches_now_for_nothing(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    """Keelie moves a plan that costs nothing more and grants no credits at once."""
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    balance = keelie.subscriptions[sid].balance
+    page = (await client.get(f"/subscriptions/{sid}/plan")).text
+    assert "Switch now · nothing to pay" in page
+    # Pro has a fee: still an upgrade with a price.
+    assert "Upgrade now · $" in page
+
+    moved = await client.post(
+        f"/subscriptions/{sid}/upgrade",
+        data={"csrf": csrf_of(page), "plan_id": PAYG, "agree": "2026-11-23"},
+    )
+
+    assert moved.status_code == 303
+    sub = keelie.subscriptions[sid]
+    assert (sub.plan_id, sub.balance, sub.card_saved) == (PAYG, balance, False)

@@ -729,6 +729,8 @@ def create_app(
             plan=plan,
             others=others,
             upgrades=upgrade_costs(subscription, plan, others),
+            # Plans that cost nothing more: they start today with nothing to pay.
+            free_moves={o.id for o in others if o.pricing.fee == plan.pricing.fee},
             pending_id=subscription.pending_plan_id,
             next_month=display.month_text(next_month()),
             error=error,
@@ -748,6 +750,8 @@ def create_app(
             )
             for other in others
             if other.pricing.fee > plan.pricing.fee
+            # The same fee and no monthly credits: Keelie moves it now, for nothing.
+            or (other.pricing.fee == plan.pricing.fee and other.pricing.credits_per_period == 0)
         }
 
     @app.post("/subscriptions/{subscription_id}/change-plan")

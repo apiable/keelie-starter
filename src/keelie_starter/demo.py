@@ -532,7 +532,9 @@ class DemoKeelie:
             or new.status != "published"
             or new.product_id != now.product_id
             or new.currency != now.currency
-            or new.pricing.fee <= now.pricing.fee
+            or new.pricing.fee < now.pricing.fee
+            # The same fee moves now only into a plan with no credits each period, as Keelie.
+            or (new.pricing.fee == now.pricing.fee and new.pricing.credits_per_period > 0)
         ):
             raise KeelieError(
                 422, "plan-change-not-allowed", "You can't upgrade to that plan.", None
@@ -549,10 +551,22 @@ class DemoKeelie:
             return seen
         sub = self._sub(subscription_id)
         new, amount, credits = await self._upgrade_cost(sub, plan_id)
-        payment = self._payment(new, amount, credits)
-        self._pending[sub.id] = _Pending("upgrade", credits, plan_id=plan_id)
+        if amount == 0:
+            # Nothing to pay: Keelie moves the plan at once, and saves no card.
+            self._move_now(sub, plan_id, credits)
+            payment = self._payment(new, 0, credits, free=True)
+        else:
+            payment = self._payment(new, amount, credits)
+            self._pending[sub.id] = _Pending("upgrade", credits, plan_id=plan_id)
         self._payment_replies[key] = payment
         return payment
+
+    def _move_now(self, sub: _Sub, plan_id: str, credits: int) -> None:
+        sub.plan_id = plan_id
+        sub.pending_plan_id = None
+        if credits:
+            self._move(sub, "grant", Decimal(credits), None)
+        sub.paid_period = datetime.now(UTC).strftime("%Y-%m")
 
     async def check_out_upgrade(
         self,
@@ -567,6 +581,10 @@ class DemoKeelie:
         if session_id is None:
             sub = self._sub(subscription_id)
             new, amount, credits = await self._upgrade_cost(sub, plan_id)
+            if amount == 0:
+                # Nothing to pay: no page, and the plan moves at once.
+                self._move_now(sub, plan_id, credits)
+                return CheckoutPage(checkout_session_id=None, url=None, credits=credits)
             session_id = f"cs_demo_{secrets.token_hex(8)}"
             self.checkouts[session_id] = DemoCheckout(
                 subscription_id=sub.id,
