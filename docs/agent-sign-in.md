@@ -20,6 +20,9 @@ The site's own email and password accounts can't do this. Keelie can't send a pe
 Switch before your first customers sign up: a user who signed up with a password has a site id as
 their `external_ref`, not a `sub`, and their agent gets no token.
 
+A person can start at either end. If their agent signed them up first, the site finds their
+Consumer by that `external_ref` when they log in, and shows the plans they already have.
+
 ## Steps
 
 1. **Make a client in your login** for the authorization code flow. It must be confidential, with

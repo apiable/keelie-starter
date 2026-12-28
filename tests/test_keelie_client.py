@@ -176,3 +176,20 @@ async def test_a_product_with_no_address_gives_no_token_info(
     with pytest.raises(KeelieError) as raised:
         await client.token_info("org-1", "prod")
     assert raised.value.code == "product-has-no-address"
+
+
+async def test_find_subject_wants_the_whole_reference(client: KeelieClient, keelie: Keelie) -> None:
+    def consumer(n: str, ref: str) -> dict[str, object]:
+        return {"id": n, "display_name": n, "external_ref": ref, "subscriptions": []}
+
+    first = {"items": [consumer("s1", "auth0|ab-old")], "next_cursor": "c2"}
+    second = {"items": [consumer("s2", "auth0|ab")], "next_cursor": None}
+    keelie.on("/subjects", httpx.Response(200, json=first), httpx.Response(200, json=second))
+    found = await client.find_subject("auth0|ab")
+    assert found is not None
+    assert found.id == "s2"
+    assert keelie.sent[0].url.params["q"] == "auth0|ab"
+    assert keelie.sent[1].url.params["cursor"] == "c2"
+
+    keelie.on("/subjects", httpx.Response(200, json=first | {"next_cursor": None}))
+    assert await client.find_subject("auth0|ab") is None

@@ -34,7 +34,7 @@ from fastapi.templating import Jinja2Templates
 from keelie_starter import display
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLink, User
-from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie
+from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_plans
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, action_key
 from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
 from keelie_starter.oidc import OidcClient, SignInError
@@ -59,7 +59,11 @@ class NotYours(Exception):
 
 def make_keelie(settings: Settings) -> KeelieApi:
     if settings.demo:
-        return DemoKeelie(api_url=settings.demo_api_url)
+        demo = DemoKeelie(api_url=settings.demo_api_url)
+        if settings.demo_plans:
+            named = [(plan.name, plan.pricing) for plan in settings.demo_plans]
+            demo.plans = {plan.id: plan for plan in own_plans(named, settings.demo_currency)}
+        return demo
     return KeelieClient(
         settings.keelie_api,
         settings.keelie_token_url,
@@ -89,7 +93,12 @@ def create_app(
     db = db or Database(settings.database_path)
     oidc = oidc or make_oidc(settings)
     hasher = PasswordHasher()
-    templates = Jinja2Templates(directory=str(HERE / "templates"))
+    site_dir = Path(settings.site_dir) if settings.site_dir else None
+    if site_dir and not site_dir.is_dir():
+        raise ValueError(f"SITE_DIR is not a folder: {site_dir}")
+    # Your own templates first, then the starter's.
+    own = [site_dir / "templates"] if site_dir else []
+    templates = Jinja2Templates(directory=[*own, HERE / "templates"])
     templates.env.globals.update(
         money=display.money,
         credits_text=display.credits_text,
@@ -99,6 +108,7 @@ def create_app(
         date_text=display.date_text,
         settings=settings,
         repo_url=REPO_URL,
+        own_icon=bool(site_dir and (site_dir / "static" / "favicon.svg").is_file()),
         # A new stylesheet gets a new address, so no browser keeps the old one.
         oidc_sign_in=oidc is not None,
         css_version=hashlib.sha256((HERE / "static" / "site.css").read_bytes()).hexdigest()[:10],
@@ -131,6 +141,8 @@ def create_app(
     )
     app.state.keelie = keelie
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+    if site_dir and (site_dir / "static").is_dir():
+        app.mount("/site", StaticFiles(directory=str(site_dir / "static")), name="site")
 
     # Sessions, security headers and the log line.
 
@@ -228,6 +240,14 @@ def create_app(
         try:
             subject = await keelie.create_subject(user.display_name, user.id, user.subject_key)
         except KeelieError as error:
+            if oidc and error.code == "entity-conflict":
+                # Keelie knows this person already: their agent came first, or this site lost its
+                # records. The login proved the `sub`, so the Consumer with it is theirs.
+                found = await keelie.find_subject(user.id)
+                if found:
+                    db.set_subject(user.id, found.id)
+                    log.info("subject %s found for user %s", found.id, user.id)
+                    return found.id
             log.warning(
                 "subject not made yet for user %s: %s request_id=%s",
                 user.id,
@@ -238,6 +258,16 @@ def create_app(
         db.set_subject(user.id, subject.id)
         log.info("subject %s made for user %s", subject.id, user.id)
         return subject.id
+
+    async def link_subscriptions(user: User, subject_id: str | None) -> None:
+        """Show what the person subscribed to somewhere else, such as through their agent. Only
+        with your own login: without it, every subscription starts on this site."""
+        if oidc is None or subject_id is None:
+            return
+        known = {link.subscription_id for link in db.subscriptions(user.id)}
+        for found in (await keelie.get_subject(subject_id)).subscriptions:
+            if found.id not in known and found.status != "canceled":
+                db.add_subscription(user.id, found.plan_id, found.id)
 
     async def published_plans() -> list[Plan]:
         return [p for p in await keelie.list_plans(product_id) if p.status == "published"]
@@ -289,6 +319,7 @@ def create_app(
                 request, "home.html", plans=await published_plans(), api_url=await api_url()
             )
         subject_id = await ensure_subject(user)
+        await link_subscriptions(user, subject_id)
         rows = []
         for link in db.subscriptions(user.id):
             subscription, plan = await synced(user, link)
@@ -440,6 +471,7 @@ def create_app(
     async def plans_page(request: Request) -> Response:
         user = current_user(request)
         subject_id = await ensure_subject(user)
+        await link_subscriptions(user, subject_id)
         mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
         return page(
             request, "plans.html", plans=await published_plans(), mine=mine, subject_id=subject_id
@@ -1180,6 +1212,17 @@ def create_app(
         return RedirectResponse(
             f"/subscriptions/{link.subscription_id}/credentials", status_code=303
         )
+
+    # Your own pages, last, so none of them can take an address the site needs.
+
+    def add_page(name: str) -> None:
+        async def own_page(request: Request) -> Response:
+            return page(request, f"pages/{name}.html")
+
+        app.add_api_route(f"/{name}", own_page, response_class=HTMLResponse, name=f"page-{name}")
+
+    for path in sorted((site_dir / "templates" / "pages").glob("*.html")) if site_dir else []:
+        add_page(path.stem)
 
     return app
 

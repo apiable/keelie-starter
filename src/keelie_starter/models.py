@@ -67,7 +67,13 @@ class SubjectSubscription(KeelieModel):
 class Subject(KeelieModel):
     id: str
     display_name: str
+    external_ref: str | None = None
     subscriptions: list[SubjectSubscription] = []
+
+
+class SubjectPage(KeelieModel):
+    items: list[Subject]
+    next_cursor: str | None = None
 
 
 AutoReloadState = Literal["ok", "pending", "failed", "action_required"]

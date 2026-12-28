@@ -232,3 +232,41 @@ def test_oidc_settings_must_be_whole() -> None:
             oidc_client_secret=SECRET,
             _env_file=None,
         )
+
+
+async def test_a_person_their_agent_signed_up_first_finds_their_plan(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie
+) -> None:
+    """The agent made the Consumer and its subscription in Keelie. This site has neither."""
+    subject = await keelie.create_subject("Agent sign-up", SUB, "agent-1")
+    free = next(p for p in keelie.plans.values() if p.name == "Free")
+    subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
+
+    await sign_in(client, login)
+    home = await client.get("/")
+    assert f"/subscriptions/{subscription.id}" in home.text
+    assert (await client.get(f"/subscriptions/{subscription.id}")).status_code == 200
+    # Nobody was made twice.
+    assert len(keelie.subjects) == 1
+    assert len(keelie.subscriptions) == 1
+
+
+async def test_a_plan_the_agent_adds_later_shows_too(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie
+) -> None:
+    await sign_in(client, login)
+    subject = await keelie.find_subject(SUB)
+    assert subject is not None
+    free = next(p for p in keelie.plans.values() if p.name == "Free")
+    subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
+    assert f"/subscriptions/{subscription.id}" in (await client.get("/plans")).text
+
+
+async def test_a_part_of_someones_reference_is_not_them(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie
+) -> None:
+    other = await keelie.create_subject("Someone else", f"{SUB}-other", "other-1")
+    await sign_in(client, login)
+    found = await keelie.find_subject(SUB)
+    assert found is not None
+    assert found.id != other.id

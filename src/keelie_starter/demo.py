@@ -78,6 +78,21 @@ def demo_plans() -> list[Plan]:
     ]
 
 
+def own_plans(named: list[tuple[str, Pricing]], currency: str) -> list[Plan]:
+    """The plans of `DEMO_PLANS`, published."""
+    return [
+        Plan(
+            id=f"00000000-0000-7000-8000-0000000002{n:02d}",
+            product_id=DEMO_PRODUCT_ID,
+            name=name,
+            status="published",
+            currency=currency,
+            pricing=pricing,
+        )
+        for n, (name, pricing) in enumerate(named, start=1)
+    ]
+
+
 @dataclass
 class _Sub:
     id: str
@@ -243,7 +258,14 @@ class DemoKeelie:
     async def create_subject(self, display_name: str, external_ref: str, key: str) -> Subject:
         if (seen := self._subject_replies.get(key)) is not None:
             return seen
-        subject = Subject(id=self._id(), display_name=display_name)
+        if await self.find_subject(external_ref) is not None:
+            raise KeelieError(
+                409,
+                "entity-conflict",
+                "Another Consumer of this Provider has this external_ref.",
+                None,
+            )
+        subject = Subject(id=self._id(), display_name=display_name, external_ref=external_ref)
         self.subjects[subject.id] = subject
         self._subject_replies[key] = subject
         return subject
@@ -258,6 +280,12 @@ class DemoKeelie:
             if s.subject_id == subject_id
         ]
         return subject.model_copy(update={"subscriptions": mine})
+
+    async def find_subject(self, external_ref: str) -> Subject | None:
+        for subject in self.subjects.values():
+            if subject.external_ref == external_ref:
+                return await self.get_subject(subject.id)
+        return None
 
     async def list_plans(self, product_id: str) -> list[Plan]:
         return [p for p in self.plans.values() if p.product_id == product_id]

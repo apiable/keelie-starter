@@ -7,8 +7,10 @@ it reads here and nowhere else.
 
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from keelie_starter.models import Pricing
 
 LIVE_REQUIRED = (
     "keelie_api",
@@ -17,6 +19,11 @@ LIVE_REQUIRED = (
     "keelie_org_id",
     "keelie_product_id",
 )
+
+
+class DemoPlan(BaseModel):
+    name: str
+    pricing: Pricing
 
 
 class Settings(BaseSettings):
@@ -45,6 +52,12 @@ class Settings(BaseSettings):
     # "keelie" is Keelie's own colours, for keelie.io only. Your site keeps "neutral".
     palette: Literal["neutral", "keelie"] = "neutral"
     database_path: str = "site.db"
+
+    # A folder with your own pages, so you can take a new version of the starter without merging it
+    # into them (README, "Your own pages"). `templates/` replaces the starter's templates by name,
+    # `templates/pages/` adds pages, and `static/` is served at /site/. Empty uses only the
+    # starter's own.
+    site_dir: str = ""
 
     # The version of your terms. A Consumer agrees to this exact string before paying.
     terms_version: str = "2026-11-23"
@@ -118,6 +131,11 @@ class Settings(BaseSettings):
 
     # Demo mode only: the address shown for the API, since there is no product to read it from.
     demo_api_url: str = "https://daylight.example.com/v1"
+    # Demo mode only: your own plans, to see them before you publish them in Keelie. Each one is a
+    # `name` and Keelie's `pricing`. Money is in minor units, so 1900 is €19. Empty shows
+    # Daylight's.
+    demo_plans: list[DemoPlan] = []
+    demo_currency: str = Field("usd", pattern=r"^[a-z]{3}$")
 
     # Sign-in through your own OpenID Connect provider, such as Auth0, Okta, Entra ID or Keycloak.
     # Leave OIDC_ISSUER empty and the site keeps its own email and password accounts. Set it, and
