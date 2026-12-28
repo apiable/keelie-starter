@@ -26,6 +26,7 @@ from keelie_starter.models import (
     PlanPage,
     Product,
     Subject,
+    SubjectPage,
     Subscription,
     TokenInfo,
     UsageCounter,
@@ -65,6 +66,7 @@ class KeelieApi(Protocol):
 
     async def create_subject(self, display_name: str, external_ref: str, key: str) -> Subject: ...
     async def get_subject(self, subject_id: str) -> Subject: ...
+    async def find_subject(self, external_ref: str) -> Subject | None: ...
     async def list_plans(self, product_id: str) -> list[Plan]: ...
     async def get_plan(self, plan_id: str) -> Plan: ...
     async def create_subscription(
@@ -273,6 +275,21 @@ class KeelieClient:
 
     async def get_subject(self, subject_id: str) -> Subject:
         return await self._read(Subject, "GET", f"/subjects/{subject_id}")
+
+    async def find_subject(self, external_ref: str) -> Subject | None:
+        """The Consumer with exactly this reference. Keelie's search matches a part of the name or
+        of the reference, so each answer is compared here."""
+        cursor: str | None = None
+        while True:
+            params = {"q": external_ref, "limit": "200"} | ({"cursor": cursor} if cursor else {})
+            data, _ = await self.call("GET", "/subjects", params=params)
+            page = SubjectPage.model_validate(data)
+            for subject in page.items:
+                if subject.external_ref == external_ref:
+                    return subject
+            if not page.next_cursor:
+                return None
+            cursor = page.next_cursor
 
     async def list_plans(self, product_id: str) -> list[Plan]:
         plans: list[Plan] = []

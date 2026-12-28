@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ settings.site_name }}{% endblock %} · {{ settings.site_name }}</title>
   <meta name="description" content="{{ settings.site_tagline }}">
-  <link rel="icon" href="{{ url_for('static', path='favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('site', path='favicon.svg') if own_icon else url_for('static', path='favicon.svg') }}" type="image/svg+xml">
   <link rel="preload" href="{{ url_for('static', path='fonts/archivo-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{{ url_for('static', path='fonts/source-sans-3-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', path='fonts/fonts.css') }}?v={{ css_version }}">
   <link rel="stylesheet" href="{{ url_for('static', path='site.css') }}?v={{ css_version }}">
+  {% include "_head.html" %}
   <style>:root { --accent: {{ settings.accent_color }}; --accent-ink: {{ settings.accent_ink }}; }</style>
 </head>
 <body>
@@ -18,8 +19,9 @@
   {% endif %}
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">{{ settings.site_name[:1] }}</span>{{ settings.site_name }}</a>
+      {% include "_brand.html" %}
       <nav class="site-nav" aria-label="Main">
+        {% include "_nav.html" %}
         {% if settings.docs_url %}<a href="{{ settings.docs_url }}">Docs</a>{% endif %}
         {% if user %}
           <a href="/">Account</a>

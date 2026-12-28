@@ -66,8 +66,13 @@
       </ol>
     </div>
     <div class="card">
+      {% if s.scopes %}
       <h2>What this plan lets you do</h2>
       <ul class="checks small">{% for scope in s.scopes %}<li>{{ settings.scope_words.get(scope, scope) }}</li>{% endfor %}</ul>
+      {% else %}
+      <h2>Your plan</h2>
+      <p class="small">You're on {{ plan.name }}. You can change it at any time.</p>
+      {% endif %}
       <div class="push actions">
         {% if s.status == 'active' and plan.pricing.credit_packs %}<a class="button" href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% endif %}
         <a class="button secondary" href="/subscriptions/{{ s.id }}/plan">Change plan</a>

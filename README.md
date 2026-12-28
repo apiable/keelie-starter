@@ -89,6 +89,20 @@ They come from Keelie's consumer-site guide. Keep them when you change the code.
 | The database | `src/keelie_starter/db.py`. SQLite keeps the starter to one file. |
 | A call to Keelie | `src/keelie_starter/keelie.py`. The contract is the reference for every field. |
 
+### Your own pages
+
+Put your pages in a folder of your own and name it in `SITE_DIR`. You can then take a new version
+of the starter without merging it into your changes.
+
+| In the folder | What it does |
+|---|---|
+| `templates/home.html` | Replaces the starter's template with the same name. Any template works. |
+| `templates/_brand.html`, `_nav.html`, `_head.html` | Your logo, extra links in the header, and extra tags in each page's head. |
+| `templates/pages/how-it-works.html` | A new page, at `/how-it-works`. It can't take an address the site uses. |
+| `static/logo.svg` | A file, at `/site/logo.svg`. A `favicon.svg` here replaces the starter's. |
+
+In demo mode, `DEMO_PLANS` shows your own plans before you publish them in Keelie.
+
 ## Layout
 
 | Path | What it holds |
