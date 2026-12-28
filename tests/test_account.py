@@ -2,6 +2,7 @@
 
 import html
 import re
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -188,6 +189,61 @@ async def test_a_warning_before_the_credits_run_out(
     for path in (f"/subscriptions/{sid}", "/"):
         page = (await client.get(path)).text
         assert empty in page and low not in page
+
+
+async def test_the_credentials_page_says_why_there_is_no_token(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    path = f"/subscriptions/{sid}/credentials"
+    page = html.unescape((await client.get(path)).text)
+    assert "can't get a token" not in page
+    # A refusal shows Keelie's answer, and not a traceback.
+    assert """a=json.load(sys.stdin); print(a.get("access_token") or sys.exit(a))""" in page
+
+    keelie.subscriptions[sid].spend_cap = Decimal(500)
+    keelie.use(sid, 500)
+    for reached in (path, f"/subscriptions/{sid}", "/"):
+        assert "You've reached your usage limit." in (await client.get(reached)).text
+
+    keelie.use(sid, 500)
+    assert "You have no credits." in (await client.get(path)).text
+    form = {"csrf": csrf_of((await client.get(path)).text), "n": "0"}
+    made = (await client.post(path, data=form)).text
+    assert "Try it now" in made and "You have no credits." in made
+
+
+async def test_the_usage_limit_text_fits_how_much_is_used(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=False)
+    keelie.subscriptions[sid].spend_cap = Decimal(2_000)
+    pages = ("/", f"/subscriptions/{sid}")
+    keelie.use(sid, 1_700)
+    for path in pages:
+        assert "You've used 85% of your usage limit." in (await client.get(path)).text
+    # Calls can run past the limit before they stop. "Close to" and "80%" are then wrong.
+    keelie.use(sid, 1_330)
+    for path in (*pages, f"/subscriptions/{sid}/credentials", f"/subscriptions/{sid}/top-up"):
+        page = (await client.get(path)).text
+        assert "You're over your usage limit: 3,030 of 2,000 credits." in page
+        assert "% of your usage limit" not in page
+
+
+async def test_the_packs_page_says_when_the_usage_limit_is_what_stops_you(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=False)
+    keelie.subscriptions[sid].spend_cap = Decimal(5_000)
+    keelie.use(sid, 4_999)
+    assert "More credits won't help" not in (await client.get(f"/subscriptions/{sid}/top-up")).text
+    keelie.use(sid, 1)
+    assert "More credits won't help" in (await client.get(f"/subscriptions/{sid}/top-up")).text
 
 
 async def test_no_warning_while_the_automatic_top_up_works(

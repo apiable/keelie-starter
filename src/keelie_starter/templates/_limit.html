@@ -1,0 +1,4 @@
+{# One wording for the usage limit, on every page that names it. #}
+{% macro limit_title(s) -%}
+{% if s.limit_percent > 100 %}You're over your usage limit: {{ credits_text(s.spent_this_month) }} of {{ credits_text(s.spend_cap) }} credits.{% elif s.limit_reached %}You've reached your usage limit.{% else %}You've used {{ s.limit_percent | int }}% of your usage limit.{% endif %}
+{%- endmacro %}

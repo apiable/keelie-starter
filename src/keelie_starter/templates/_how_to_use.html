@@ -1,3 +1,4 @@
+{% from "_limit.html" import limit_title %}
 {# The two commands, filled in with the real client ID and secret when the page has them. #}
 {% set cid = created.client_id if created is defined and created else 'YOUR_CLIENT_ID' %}
 {% set csecret = secret if secret is defined and secret else 'YOUR_CLIENT_SECRET' %}
@@ -5,6 +6,14 @@
 <div class="card">
   <h2>{% if secret is defined and secret %}Try it now{% else %}How your code uses a credential{% endif %}</h2>
   <p class="small muted">Two steps. Your code swaps the credential for a token, then sends the token with each call. {% if secret is defined and secret %}These commands already hold your new ID and secret: copy them before you leave this page.{% else %}Put in your own client ID and secret.{% endif %}</p>
+  {# Keelie's own refusal gives no reason, so this page does. #}
+  {% set s = subscription %}
+  {% if s.status == 'active' and s.limit_reached %}
+  <div class="error"><strong>{{ limit_title(s) }}</strong> You can't get a token until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+  {% endif %}
+  {% if s.status == 'active' and s.out_of_credits %}
+  <div class="notice"><strong>You have no credits.</strong> You can't get a token until you get more. <a href="/subscriptions/{{ s.id }}">See your plan</a>.</div>
+  {% endif %}
   <ol class="steps">
     <li>
       <strong>Get a token.</strong> <span class="small muted">It lasts a short time; get a new one when it runs out.</span>
@@ -13,7 +22,7 @@
         <pre id="cmd-token">TOKEN=$(curl -s -u "{{ cid }}:{{ csecret }}" \
   -d grant_type=client_credentials \
   {{ token.token_endpoint }} \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')</pre>
+  | python3 -c 'import json,sys; a=json.load(sys.stdin); print(a.get("access_token") or sys.exit(a))')</pre>
       </div>
     </li>
     <li>
@@ -31,11 +40,14 @@
       <div class="code-head"><span>Python, with httpx</span><button class="copy" type="button" data-copy="cmd-python">Copy</button></div>
       <pre id="cmd-python">import httpx
 
-token = httpx.post(
+minted = httpx.post(
     "{{ token.token_endpoint }}",
     auth=("{{ cid }}", "{{ csecret }}"),
     data={"grant_type": "client_credentials"},
-).json()["access_token"]
+)
+if minted.is_error:
+    raise SystemExit(minted.text)
+token = minted.json()["access_token"]
 
 answer = httpx.get(
     "{{ call_url }}",
