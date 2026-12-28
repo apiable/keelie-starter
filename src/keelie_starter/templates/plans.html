@@ -3,6 +3,7 @@
 {% block content %}
 <div class="account-head"><div><div class="crumb"><a href="/">Account</a> / Plans</div><h1>Choose a plan</h1></div></div>
 <p class="muted" style="margin-top:-8px;margin-bottom:24px">{{ settings.credit_words }}. Already on a plan? Change it from that plan's Plan tab.</p>
+{% if error %}<div class="error" style="margin-bottom:16px">{{ error }}</div>{% endif %}
 {% if not subject_id %}
   <div class="notice" style="margin-bottom:16px">We're still setting up your account. Reload this page in a minute before you choose a plan.</div>
 {% endif %}
@@ -17,6 +18,9 @@
       <form method="post" action="/subscribe" data-once>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="plan_id" value="{{ plan.id }}">
+        {% if not plan.pricing.fee %}
+        <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree to the <a href="/terms">terms</a>.</span></label>
+        {% endif %}
         <button class="wide" type="submit" {% if not subject_id %}disabled{% endif %}>Choose {{ plan.name }}</button>
       </form>
     {% endif %}
