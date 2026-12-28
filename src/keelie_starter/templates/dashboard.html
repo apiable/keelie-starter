@@ -20,6 +20,7 @@
     </div>
     {% if s.status == 'past_due' %}<div class="notice" style="margin-top:16px">This month isn't paid yet. Your code can't get tokens until it is.</div>{% endif %}
     {% if s.spend_alert_reached %}<div class="notice" style="margin-top:16px">You're close to your usage limit.</div>{% endif %}
+    {% if s.credits_alert_reached and s.status == 'active' %}<div class="notice" style="margin-top:16px">{% if s.credit_balance | float > 0 %}Your credits are running low.{% else %}You have no credits. Your calls are refused until you get more.{% endif %}</div>{% endif %}
     <div class="actions push">
       {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
       <a class="button {% if s.status == 'past_due' %}secondary{% endif %}" href="/subscriptions/{{ s.id }}">Open</a>

@@ -186,6 +186,14 @@ class DemoKeelie:
         reached = limit is not None and (
             limit == 0 or sub.spent * 100 >= limit * sub.spend_alert_percent
         )
+        # The credits after the last grant or top-up. A top-up that works by itself comes before zero.
+        had = next(
+            (Decimal(e.balance_after) for e in reversed(sub.ledger) if e.entry_type != "burn"),
+            Decimal(0),
+        )
+        left = Decimal(0)
+        if sub.auto_reload is None or not sub.card_saved or sub.paused:
+            left = had * (100 - sub.spend_alert_percent) / 100
         return Subscription(
             id=sub.id,
             subject_id=sub.subject_id,
@@ -200,6 +208,7 @@ class DemoKeelie:
             spend_cap=None if sub.spend_cap is None else _text(sub.spend_cap),
             spend_alert_percent=sub.spend_alert_percent,
             spend_alert_reached=reached,
+            credits_alert_reached=sub.balance <= left,
             auto_reload=sub.auto_reload,
             auto_reload_card_saved=sub.card_saved,
             auto_reload_paused=sub.paused if sub.auto_reload else None,

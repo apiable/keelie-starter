@@ -164,6 +164,47 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
     assert keelie.subscriptions[sid].spend_cap is None
 
 
+async def test_a_warning_before_the_credits_run_out(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    empty = "You have no credits"
+    low = "Your credits are running low"
+    page = (await client.get(f"/subscriptions/{sid}")).text
+    assert empty in page
+    assert f'<a href="/subscriptions/{sid}/top-up">Buy credits</a>.' in page
+
+    await buy_pack(client, sid, "10000", save=False)
+    keelie.use(sid, 7_999)
+    page = (await client.get(f"/subscriptions/{sid}")).text
+    assert low not in page and empty not in page
+
+    keelie.use(sid, 1)
+    for path in (f"/subscriptions/{sid}", "/"):
+        assert low in (await client.get(path)).text
+
+    keelie.use(sid, 2_001)
+    for path in (f"/subscriptions/{sid}", "/"):
+        page = (await client.get(path)).text
+        assert empty in page and low not in page
+
+
+async def test_no_warning_while_the_automatic_top_up_works(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=True)
+    sub = keelie.subscriptions[sid]
+    sub.card_saved = True
+    sub.auto_reload = AutoReloadSettings(threshold=5_000, pack=10_000, monthly_limit=30_000)
+    keelie.use(sid, 9_000)
+    assert "running low" not in (await client.get(f"/subscriptions/{sid}")).text
+    sub.paused = "auto_top_up_limit"
+    assert "running low" in (await client.get(f"/subscriptions/{sid}")).text
+
+
 async def test_a_card_is_added_for_nothing_and_turns_the_top_up_on(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:
