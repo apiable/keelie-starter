@@ -11,7 +11,7 @@ from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import Database
 from keelie_starter.demo import DemoKeelie, demo_plans
-from tests.conftest import PASSWORD, csrf_of, field_of, sign_up, subscribe
+from tests.conftest import PASSWORD, TERMS, csrf_of, field_of, sign_up, subscribe
 
 FREE, PRO, PAYG = (plan.id for plan in demo_plans())
 
@@ -262,6 +262,32 @@ async def test_a_wrong_csrf_token_is_refused(client: httpx.AsyncClient) -> None:
     await sign_up(client)
     answer = await client.post("/subscribe", data={"csrf": "forged", "plan_id": FREE})
     assert answer.status_code == 404
+
+
+@pytest.mark.parametrize(("plan_id", "status"), [(FREE, 422), (PAYG, 422), (PRO, 303)])
+async def test_a_plan_without_a_fee_needs_the_terms(
+    client: httpx.AsyncClient, keelie: DemoKeelie, plan_id: str, status: int
+) -> None:
+    await sign_up(client)
+    page = await client.get("/plans")
+    form = {"csrf": csrf_of(page.text), "plan_id": plan_id, "agree": "an older version"}
+    answer = await client.post("/subscribe", data=form)
+    assert answer.status_code == status
+    assert ("Tick the box to agree" in answer.text) == (status == 422)
+    [subject] = keelie.subjects
+    assert len((await keelie.get_subject(subject)).subscriptions) == (status == 303)
+
+
+async def test_the_site_keeps_the_terms_a_free_plan_agreed_to(keelie: DemoKeelie) -> None:
+    db = Database(":memory:")
+    settings = Settings(keelie_mode="demo", database_path=":memory:", _env_file=None)
+    transport = httpx.ASGITransport(app=create_app(settings, keelie, db))
+    async with httpx.AsyncClient(transport=transport, base_url="http://site.test") as client:
+        await sign_up(client)
+        sid = subscription_id_of(await subscribe(client, FREE))
+    with db.connect() as rows:
+        [row] = rows.execute("SELECT subscription_id, consent_ref FROM consents").fetchall()
+    assert tuple(row) == (sid, TERMS)
 
 
 async def test_pages_need_a_login(client: httpx.AsyncClient) -> None:

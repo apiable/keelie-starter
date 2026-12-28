@@ -467,18 +467,30 @@ def create_app(
 
     # Plans and the subscription (prompt 03).
 
-    @app.get("/plans", response_class=HTMLResponse)
-    async def plans_page(request: Request) -> Response:
-        user = current_user(request)
+    async def plans_view(
+        request: Request, user: User, status: int = 200, error: str = ""
+    ) -> Response:
         subject_id = await ensure_subject(user)
         await link_subscriptions(user, subject_id)
         mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
         return page(
-            request, "plans.html", plans=await published_plans(), mine=mine, subject_id=subject_id
+            request,
+            "plans.html",
+            status,
+            plans=await published_plans(),
+            mine=mine,
+            subject_id=subject_id,
+            error=error,
         )
 
+    @app.get("/plans", response_class=HTMLResponse)
+    async def plans_page(request: Request) -> Response:
+        return await plans_view(request, current_user(request))
+
     @app.post("/subscribe")
-    async def subscribe(request: Request, csrf: str = Form(), plan_id: str = Form()) -> Response:
+    async def subscribe(
+        request: Request, csrf: str = Form(), plan_id: str = Form(), agree: str = Form("")
+    ) -> Response:
         check_csrf(request, csrf)
         user = current_user(request)
         plan = next((p for p in await published_plans() if p.id == plan_id), None)
@@ -487,6 +499,10 @@ def create_app(
         mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
         if plan_id in mine:
             return RedirectResponse(f"/subscriptions/{mine[plan_id]}", status_code=303)
+        # A plan with a monthly fee asks on its payment page. One without starts here.
+        agreed = agree == settings.terms_version
+        if not plan.pricing.fee and not agreed:
+            return await plans_view(request, user, 422, "Tick the box to agree to the terms.")
         subject_id = await ensure_subject(user)
         if subject_id is None:
             detail = "We couldn't set up your account. Please try again in a minute."
@@ -502,6 +518,8 @@ def create_app(
                 if found is None:
                     raise
                 db.add_subscription(user.id, plan_id, found.id)
+                if agreed:
+                    db.add_consent(found.id, settings.terms_version)
                 return RedirectResponse(f"/subscriptions/{found.id}", status_code=303)
             if error.code == "plan-not-published":
                 log.warning("plan %s is not published, hidden", plan_id)
@@ -515,6 +533,8 @@ def create_app(
                 )
             raise
         db.add_subscription(user.id, plan_id, subscription.id)
+        if agreed:
+            db.add_consent(subscription.id, settings.terms_version)
         log.info("subscription %s (%s) for user %s", subscription.id, subscription.status, user.id)
         return RedirectResponse(next_page_for(subscription, plan), status_code=303)
 

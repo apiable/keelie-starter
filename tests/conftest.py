@@ -11,6 +11,7 @@ from keelie_starter.db import Database
 from keelie_starter.demo import DemoKeelie
 
 PASSWORD = "correct horse battery staple"
+TERMS = Settings(_env_file=None).terms_version
 
 
 def csrf_of(html: str) -> str:
@@ -70,6 +71,9 @@ async def sign_up(client: httpx.AsyncClient, email: str = "ada@example.com") -> 
 async def subscribe(client: httpx.AsyncClient, plan_id: str) -> str:
     """Choose a plan. Returns where the site sends the Consumer next."""
     page = await client.get("/plans")
-    answer = await client.post("/subscribe", data={"csrf": csrf_of(page.text), "plan_id": plan_id})
+    answer = await client.post(
+        "/subscribe",
+        data={"csrf": csrf_of(page.text), "plan_id": plan_id, "agree": TERMS},
+    )
     assert answer.status_code == 303
     return answer.headers["location"]

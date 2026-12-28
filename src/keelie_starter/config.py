@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # starter's own.
     site_dir: str = ""
 
-    # The version of your terms. A Consumer agrees to this exact string before paying.
+    # The version of your terms. A Consumer agrees to this exact string before a plan starts.
     terms_version: str = "2026-11-23"
 
     # What your API does, for the home page: a heading and a few points, each a title and a line.

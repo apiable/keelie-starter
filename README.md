@@ -29,9 +29,9 @@ credential. Each of the three demo plans shows one way to sell:
 
 | Plan | What it shows |
 |---|---|
-| **Free** | No payment. The Consumer gets a credential at once. |
+| **Free** | No payment. The Consumer agrees to the terms and gets a credential at once. |
 | **Pro** | A monthly fee. The Consumer agrees to the terms and pays, then the plan turns `active`. |
-| **Pay as you go** | No fee. The Consumer buys packs of credits. |
+| **Pay as you go** | No fee. The Consumer agrees to the terms and buys packs of credits. |
 
 ## What a Consumer can do
 
