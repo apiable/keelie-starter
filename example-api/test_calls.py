@@ -36,8 +36,8 @@ def main() -> int:
         token = ""
         counts: dict[int, int] = {}
         for n in range(calls):
-            # Keelie refuses a new token at zero balance or at the monthly limit, but a token
-            # already made works until it expires. A fresh token every 10 calls shows the refusal.
+            # At zero balance or at the usage limit, the API answers 402, and Keelie refuses a new
+            # token. A fresh token every 10 calls shows both.
             if n % 10 == 0:
                 minted = http.post(
                     os.environ["TOKEN_URL"],

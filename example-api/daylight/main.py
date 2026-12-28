@@ -2,7 +2,9 @@
 
 The SDK checks the token of every request inside this process, against the issuer's key set,
 and checks `sun:read` on `GET /sun`. After a good answer it records CREDITS_PER_CALL credits
-(1 unless set), which it reports to Keelie in batches. Nothing goes through Keelie on the way: it is not in the path of the call.
+(1,000 unless set), which it reports to Keelie in batches. Keelie answers with the credits that
+are left. The SDK counts them down, and refuses the next call at zero with a 402.
+Nothing goes through Keelie on the way: it is not in the path of the call.
 """
 
 import os
@@ -52,7 +54,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Daylight", version="1.0.0", lifespan=lifespan)
-app.add_middleware(TokenGuard, verifier=verifier, metadata=metadata)
+app.add_middleware(
+    TokenGuard,
+    verifier=verifier,
+    metadata=metadata,
+    reporter=reporter,
+    billing_url=env.get("BILLING_URL") or None,
+)
 
 
 @app.exception_handler(InsufficientScope)

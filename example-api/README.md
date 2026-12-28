@@ -8,7 +8,9 @@ It shows the Provider side of Keelie in one file, [`daylight/main.py`](daylight/
 
 - The Keelie SDK checks each token **inside this process**, against the issuer's key set.
 - It checks the `sun:read` scope on `GET /sun`.
-- It records one credit for each good answer, and reports usage to Keelie in batches.
+- It records the cost of each good answer, and reports usage to Keelie in batches.
+- It refuses a Consumer with no credits left, or at their usage limit, with `402`. The SDK counts
+  the credits down in this process. After a top-up, calls work again within seconds.
 - Nothing goes through Keelie on the way. Keelie is not in the path of the call.
 
 ## Run it
@@ -49,6 +51,10 @@ CLIENT_ID=... CLIENT_SECRET=... TOKEN_URL=... API_URL=http://127.0.0.1:8090 \
 
 It reaches a monthly limit, the warning, an automatic top-up or an empty balance in seconds. The
 SDK reports use in batches, so the site can take a minute to show it.
+
+A `402` in its count is a call that the SDK refused: no credits are left, or the usage limit is
+reached. The SDK learns what is left on the first call, so the first call or two of a new process
+can pass.
 
 ## Check it
 
