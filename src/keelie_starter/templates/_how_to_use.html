@@ -1,3 +1,4 @@
+{% from "_limit.html" import limit_title %}
 {# The two commands, filled in with the real client ID and secret when the page has them. #}
 {% set cid = created.client_id if created is defined and created else 'YOUR_CLIENT_ID' %}
 {% set csecret = secret if secret is defined and secret else 'YOUR_CLIENT_SECRET' %}
@@ -8,7 +9,7 @@
   {# Keelie's own refusal gives no reason, so this page does. #}
   {% set s = subscription %}
   {% if s.status == 'active' and s.limit_reached %}
-  <div class="notice"><strong>You've reached your usage limit.</strong> You can't get a token until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+  <div class="error"><strong>{{ limit_title(s) }}</strong> You can't get a token until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
   {% endif %}
   {% if s.status == 'active' and s.out_of_credits %}
   <div class="notice"><strong>You have no credits.</strong> You can't get a token until you get more. <a href="/subscriptions/{{ s.id }}">See your plan</a>.</div>

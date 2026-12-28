@@ -251,6 +251,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-5) 0; }
 .meter { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin-top: var(--space-2); }
 .meter > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .meter.warn > span { background: var(--warn); }
+.meter.over > span { background: var(--bad); }
 
 /* Buttons and forms */
 
@@ -296,6 +297,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .notice, .error, .success, .info { border-radius: var(--radius); padding: var(--space-3) var(--space-4); font-size: 0.875rem; }
 .notice { background: var(--warn-bg); color: var(--ink); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
 .error { background: var(--bad-bg); color: var(--ink); border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent); }
+.notice a, .error a { color: inherit; }
 .success { background: var(--ok-bg); color: var(--ink); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
 .info { background: var(--info-bg); color: var(--ink); border: 1px solid color-mix(in srgb, var(--info) 25%, transparent); }
 

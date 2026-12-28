@@ -214,6 +214,25 @@ async def test_the_credentials_page_says_why_there_is_no_token(
     assert "Try it now" in made and "You have no credits." in made
 
 
+async def test_the_usage_limit_text_fits_how_much_is_used(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=False)
+    keelie.subscriptions[sid].spend_cap = Decimal(2_000)
+    pages = ("/", f"/subscriptions/{sid}")
+    keelie.use(sid, 1_700)
+    for path in pages:
+        assert "You've used 85% of your usage limit." in (await client.get(path)).text
+    # Calls can run past the limit before they stop. "Close to" and "80%" are then wrong.
+    keelie.use(sid, 1_330)
+    for path in (*pages, f"/subscriptions/{sid}/credentials", f"/subscriptions/{sid}/top-up"):
+        page = (await client.get(path)).text
+        assert "You're over your usage limit: 3,030 of 2,000 credits." in page
+        assert "% of your usage limit" not in page
+
+
 async def test_the_packs_page_says_when_the_usage_limit_is_what_stops_you(
     client: httpx.AsyncClient, keelie: DemoKeelie
 ) -> None:

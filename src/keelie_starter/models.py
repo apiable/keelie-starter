@@ -111,6 +111,14 @@ class Subscription(KeelieModel):
     created_at: str | None = None
 
     @property
+    def limit_percent(self) -> Decimal:
+        """How much of the usage limit is used. Above 100 when calls ran past it."""
+        if self.spend_cap is None:
+            return Decimal(0)
+        cap = Decimal(self.spend_cap)
+        return Decimal(self.spent_this_month) * 100 / cap if cap else Decimal(100)
+
+    @property
     def limit_reached(self) -> bool:
         """No token and no call until next month, or a higher limit. More credits do not help."""
         return self.spend_cap is not None and Decimal(self.spent_this_month) >= Decimal(

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Your account{% endblock %}
 {% block content %}
+{% from "_limit.html" import limit_title %}
 <div class="account-head">
   <div><div class="crumb">Account</div><h1>Hello, {{ user.display_name }}</h1></div>
   <div class="actions"><a class="button secondary" href="/plans">See all plans</a></div>
@@ -19,7 +20,7 @@
       <div><div class="small muted">Used this month</div><div class="price" style="font-size:1.6rem">{{ credits_text(s.spent_this_month) }}</div><div class="fine">credits</div></div>
     </div>
     {% if s.status == 'past_due' %}<div class="notice" style="margin-top:16px">This month isn't paid yet. Your code can't get tokens until it is.</div>{% endif %}
-    {% if s.spend_alert_reached or s.limit_reached %}<div class="notice" style="margin-top:16px">{% if s.limit_reached %}You've reached your usage limit. Your calls are refused until next month.{% else %}You're close to your usage limit.{% endif %}</div>{% endif %}
+    {% if s.spend_alert_reached or s.limit_reached %}<div class="{{ 'error' if s.limit_reached else 'notice' }}" style="margin-top:16px">{{ limit_title(s) }}{% if s.limit_reached %} Your calls are refused until next month.{% endif %}</div>{% endif %}
     {% if s.credits_alert_reached and s.status == 'active' %}<div class="notice" style="margin-top:16px">{% if not s.out_of_credits %}Your credits are running low.{% else %}You have no credits. Your calls are refused until you get more.{% endif %}</div>{% endif %}
     <div class="actions push">
       {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
