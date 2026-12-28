@@ -1244,6 +1244,23 @@ def create_app(
     for path in sorted((site_dir / "templates" / "pages").glob("*.html")) if site_dir else []:
         add_page(path.stem)
 
+    # A page for agents: `templates/pages/index.md` is served as it is, at /index.md.
+
+    def add_markdown(path: Path) -> None:
+        text = path.read_text(encoding="utf-8")
+
+        async def own_markdown() -> Response:
+            return Response(
+                text,
+                media_type="text/markdown",
+                headers={"X-Robots-Tag": "noindex"},
+            )
+
+        app.add_api_route(f"/{path.name}", own_markdown, name=f"markdown-{path.stem}")
+
+    for path in sorted((site_dir / "templates" / "pages").glob("*.md")) if site_dir else []:
+        add_markdown(path)
+
     return app
 
 
