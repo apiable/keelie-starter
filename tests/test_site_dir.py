@@ -55,6 +55,19 @@ async def test_a_new_page_has_an_address(folder: Path) -> None:
         assert (await client.get("/pages/how-it-works")).status_code == 404
 
 
+async def test_a_markdown_page_is_sent_as_it_is(folder: Path) -> None:
+    text = "# Acme, for agents\n\n{{ not a template }} & <b>é</b>\n"
+    (folder / "templates" / "pages" / "index.md").write_text(text, encoding="utf-8")
+    async with site(folder) as client:
+        answer = await client.get("/index.md")
+        assert answer.status_code == 200
+        assert answer.text == text
+        assert answer.headers["content-type"] == "text/markdown; charset=utf-8"
+        assert answer.headers["x-robots-tag"] == "noindex"
+        # The home page keeps its own address.
+        assert (await client.get("/")).headers["content-type"].startswith("text/html")
+
+
 async def test_demo_plans_are_yours(folder: Path) -> None:
     async with site(folder) as client:
         home = (await client.get("/")).text
