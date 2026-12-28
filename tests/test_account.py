@@ -2,6 +2,7 @@
 
 import html
 import re
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -188,6 +189,28 @@ async def test_a_warning_before_the_credits_run_out(
     for path in (f"/subscriptions/{sid}", "/"):
         page = (await client.get(path)).text
         assert empty in page and low not in page
+
+
+async def test_the_credentials_page_says_why_there_is_no_token(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    path = f"/subscriptions/{sid}/credentials"
+    page = html.unescape((await client.get(path)).text)
+    assert "can't get a token" not in page
+    # A refusal shows Keelie's answer, and not a traceback.
+    assert """a=json.load(sys.stdin); print(a.get("access_token") or sys.exit(a))""" in page
+
+    keelie.subscriptions[sid].spend_cap = Decimal(500)
+    keelie.use(sid, 500)
+    assert "You've reached your usage limit." in (await client.get(path)).text
+
+    keelie.use(sid, 500)
+    assert "You have no credits." in (await client.get(path)).text
+    form = {"csrf": csrf_of((await client.get(path)).text), "n": "0"}
+    made = (await client.post(path, data=form)).text
+    assert "Try it now" in made and "You have no credits." in made
 
 
 async def test_no_warning_while_the_automatic_top_up_works(
