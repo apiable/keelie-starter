@@ -100,6 +100,8 @@ class Subscription(KeelieModel):
     spend_cap: str | None = None
     spend_alert_percent: int = 80
     spend_alert_reached: bool = False
+    # Used `spend_alert_percent` of the credits, or none are left. False from a Keelie without it.
+    credits_alert_reached: bool = False
     auto_reload: AutoReloadSettings | None = None
     auto_reload_state: AutoReloadState = "ok"
     auto_reload_card_saved: bool = False

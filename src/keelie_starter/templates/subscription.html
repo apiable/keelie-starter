@@ -19,7 +19,10 @@
     <div class="info">You move to <strong>{{ pending.name }}</strong> at the start of next month. <a href="/subscriptions/{{ s.id }}/plan">Change that</a>.</div>
   {% endif %}
   {% if s.spend_alert_reached %}
-    <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your usage limit. At the limit, your code gets no new tokens until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+    <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your usage limit. At the limit, your calls stop until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+  {% endif %}
+  {% if s.credits_alert_reached and s.status == 'active' %}
+    <div class="notice">{% if s.credit_balance | float > 0 %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
   {% endif %}
 
   <div class="stat-grid">
