@@ -10,6 +10,9 @@
   {% elif not plan.pricing.credit_packs %}
     <div class="card"><p>This plan sells no packs.</p></div>
   {% else %}
+  {% if s.limit_reached %}
+    <div class="notice"><strong>You've reached your usage limit.</strong> More credits won't help until next month, or until you <a href="/subscriptions/{{ s.id }}/billing#limit">change the limit</a>.</div>
+  {% endif %}
   <div class="grid">
     {% for pack in plan.pricing.credit_packs | sort(attribute='credits') %}
     <div class="card {% if loop.last and not loop.first %}featured{% endif %}">

@@ -4,6 +4,7 @@ The reference for every field is Keelie's contract, `openapi/keelie.json`. Money
 minor units. Credits are decimal strings. Neither is ever a float.
 """
 
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -108,6 +109,17 @@ class Subscription(KeelieModel):
     # Why the automatic top-up buys nothing this month, though it is on. None: it can buy.
     auto_reload_paused: str | None = None
     created_at: str | None = None
+
+    @property
+    def limit_reached(self) -> bool:
+        """No token and no call until next month, or a higher limit. More credits do not help."""
+        return self.spend_cap is not None and Decimal(self.spent_this_month) >= Decimal(
+            self.spend_cap
+        )
+
+    @property
+    def out_of_credits(self) -> bool:
+        return self.credits_alert_reached and Decimal(self.credit_balance) <= 0
 
 
 class LedgerEntry(KeelieModel):

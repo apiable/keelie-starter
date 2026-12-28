@@ -18,11 +18,13 @@
   {% elif pending %}
     <div class="info">You move to <strong>{{ pending.name }}</strong> at the start of next month. <a href="/subscriptions/{{ s.id }}/plan">Change that</a>.</div>
   {% endif %}
-  {% if s.spend_alert_reached %}
+  {% if s.limit_reached %}
+    <div class="notice"><strong>You've reached your usage limit.</strong> Your calls are refused until next month, even with credits left. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
+  {% elif s.spend_alert_reached %}
     <div class="notice">You've used {{ s.spend_alert_percent }}% or more of your usage limit. At the limit, your calls stop until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
   {% endif %}
   {% if s.credits_alert_reached and s.status == 'active' %}
-    <div class="notice">{% if s.credit_balance | float > 0 %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
+    <div class="notice">{% if not s.out_of_credits %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
   {% endif %}
 
   <div class="stat-grid">
