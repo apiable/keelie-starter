@@ -5,7 +5,7 @@ description = "Daylight: sunrise, sunset and day length. An example API that sel
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
-    "keelie-sdk>=0.0.3",
+    "keelie-sdk>=0.1,<0.2",
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "uvicorn>=0.32,<1",
@@ -13,10 +13,6 @@ dependencies = [
 
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-# The Keelie SDK is not released yet, so it comes from its repository, pinned.
-keelie-sdk = { git = "https://github.com/apiable/keelie-sdk", subdirectory = "python", rev = "830b76a1464b22afd66874401f5492756fc0dd0d" }
 
 [tool.ruff]
 line-length = 100
