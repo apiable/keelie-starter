@@ -34,7 +34,8 @@ Consumer by that `external_ref` when they log in, and shows the plans they alrea
 2. **Point the site at it.** In `.env`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
    `OIDC_CLIENT_SECRET`. The site reads the rest from the issuer's discovery document. Restart it.
    **Log in** and **Sign up** now go to your login.
-3. **Connect the same login to Keelie,** once, from your server, with your admin credential:
+3. **Connect the same login to Keelie,** once, with your admin credential. The site's own
+   credential can't do this:
 
    ```bash
    curl -X PUT "$KEELIE_API/orgs/$KEELIE_ORG_ID/consumer-sign-in" \
