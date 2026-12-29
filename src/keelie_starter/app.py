@@ -35,7 +35,7 @@ from keelie_starter import display
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLink, User
 from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_plans
-from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, action_key
+from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, KeyPair, action_key
 from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
 from keelie_starter.oidc import OidcClient, SignInError
 
@@ -64,11 +64,14 @@ def make_keelie(settings: Settings) -> KeelieApi:
             named = [(plan.name, plan.pricing) for plan in settings.demo_plans]
             demo.plans = {plan.id: plan for plan in own_plans(named, settings.demo_currency)}
         return demo
+    key = settings.keelie_key
     return KeelieClient(
         settings.keelie_api,
         settings.keelie_token_url,
         settings.keelie_client_id,
-        settings.keelie_client_secret.get_secret_value(),
+        KeyPair(key, settings.keelie_token_url)
+        if key
+        else settings.keelie_client_secret.get_secret_value(),
     )
 
 

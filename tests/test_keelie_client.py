@@ -3,9 +3,12 @@
 import json
 
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from keelie_starter.keelie import API_VERSION, KeelieClient, KeelieError
+from keelie_starter.keelie import API_VERSION, KeelieClient, KeelieError, KeyPair
 
 TOKEN_URL = "https://keelie.test/realms/keelie/protocol/openid-connect/token"
 PLAN = {
@@ -26,6 +29,7 @@ class Keelie:
         self.answers: dict[str, list[httpx.Response]] = {}
         self.sent: list[httpx.Request] = []
         self.mints = 0
+        self.mint_requests: list[httpx.Request] = []
 
     def on(self, path: str, *answers: httpx.Response) -> None:
         self.answers.setdefault(path, []).extend(answers)
@@ -33,6 +37,7 @@ class Keelie:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if str(request.url) == TOKEN_URL:
             self.mints += 1
+            self.mint_requests.append(request)
             return httpx.Response(
                 200, json={"access_token": f"token-{self.mints}", "expires_in": 300}
             )
@@ -193,3 +198,57 @@ async def test_find_subject_wants_the_whole_reference(client: KeelieClient, keel
 
     keelie.on("/subjects", httpx.Response(200, json=first | {"next_cursor": None}))
     assert await client.find_subject("auth0|ab") is None
+
+
+def pem(key: ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+async def test_a_key_pair_signs_a_new_statement_for_each_token(keelie: Keelie) -> None:
+    private = ec.generate_private_key(ec.SECP256R1())
+    client = KeelieClient(
+        "https://keelie.test",
+        TOKEN_URL,
+        "site",
+        KeyPair(pem(private), TOKEN_URL),
+        transport=httpx.MockTransport(keelie),
+        retry_wait=0,
+    )
+    # The first token is refused, so the client mints a second one.
+    keelie.on("/plans/p1", problem(401, "unauthorized"), httpx.Response(200, json=PLAN))
+
+    assert (await client.get_plan("p1")).id == "p1"
+
+    used = set()
+    for request in keelie.mint_requests:
+        assert "Authorization" not in request.headers
+        form = dict(httpx.QueryParams(request.content.decode()))
+        assert form["grant_type"] == "client_credentials"
+        assert form["client_id"] == "site"
+        assert "client_secret" not in form
+        assert jwt.get_unverified_header(form["client_assertion"])["kid"] == "k1"
+        claims = jwt.decode(
+            form["client_assertion"],
+            private.public_key(),
+            algorithms=["ES256"],
+            audience="https://keelie.test/realms/keelie",
+            issuer="site",
+        )
+        assert claims["sub"] == "site"
+        assert claims["exp"] - claims["iat"] == 60
+        used.add(claims["jti"])
+    # Keelie refuses a statement it has seen.
+    assert len(used) == 2
+
+
+def test_a_key_that_keelie_does_not_take_is_refused_at_the_start() -> None:
+    for text in ("not a key", pem(ec.generate_private_key(ec.SECP384R1()))):
+        with pytest.raises(ValueError, match="private key"):
+            KeyPair(text, TOKEN_URL)
+    with pytest.raises(ValueError, match="KEELIE_TOKEN_URL"):
+        KeyPair(pem(ec.generate_private_key(ec.SECP256R1())), "https://keelie.test/token")
+    KeyPair(pem(rsa.generate_private_key(public_exponent=65537, key_size=2048)), TOKEN_URL)

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -28,6 +30,32 @@ def test_live_mode_says_what_is_missing() -> None:
         Settings(keelie_mode="live", _env_file=None)
     assert "KEELIE_API" in str(raised.value)
     assert "KEELIE_CLIENT_SECRET" in str(raised.value)
+
+
+LIVE = {
+    "keelie_mode": "live",
+    "keelie_api": "https://keelie.test",
+    "keelie_token_url": "https://keelie.test/realms/keelie/protocol/openid-connect/token",
+    "keelie_client_id": "site",
+    "keelie_org_id": "org",
+    "keelie_product_id": "prod",
+}
+
+
+def test_live_mode_takes_one_way_to_sign_in(tmp_path: Path) -> None:
+    file = tmp_path / "keelie-site.pem"
+    file.write_text("line 1\nline 2\n")
+
+    from_file = Settings.model_validate(LIVE | {"keelie_private_key_file": str(file)})
+    assert from_file.keelie_key == "line 1\nline 2\n"
+    # A host that keeps the variable on one line.
+    from_variable = Settings.model_validate(LIVE | {"keelie_private_key": "line 1\\nline 2\\n"})
+    assert from_variable.keelie_key == "line 1\nline 2\n"
+    assert "line 1" not in repr(from_variable)
+    assert Settings.model_validate(LIVE | {"keelie_client_secret": "s"}).keelie_key is None
+
+    with pytest.raises(ValidationError, match="only one"):
+        Settings.model_validate(LIVE | {"keelie_client_secret": "s", "keelie_private_key": "k"})
 
 
 def test_demo_mode_needs_nothing() -> None:

@@ -1,7 +1,7 @@
 """The one module that calls Keelie. Every page uses it. The browser never does.
 
 Built from prompt 01 of Keelie's consumer-site guide, against the contract `openapi/keelie.json`.
-It holds the Provider's admin credential, so it never logs a header, a token or a body: only the
+It holds the Provider's site credential, so it never logs a header, a token or a body: only the
 method, the path, the status and Keelie's `request_id`.
 """
 
@@ -12,6 +12,10 @@ import uuid
 from typing import Protocol
 
 import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric.ec import SECP256R1, EllipticCurvePrivateKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from pydantic import BaseModel
 
 from keelie_starter.models import (
@@ -48,6 +52,53 @@ type Json = dict[str, object]
 def action_key(namespace: uuid.UUID, *parts: str) -> str:
     """An Idempotency-Key made from the action, so a retry or a double click sends the same one."""
     return str(uuid.uuid5(namespace, ":".join(parts)))
+
+
+class KeyPair:
+    """Signs in to Keelie with a private key, so the site holds no secret that Keelie knows
+    (`private_key_jwt`, RFC 7523). Keelie has the public key only."""
+
+    # The id of the key in the key set that Keelie holds. The Keelie SDKs use the same one.
+    KID = "k1"
+    TOKEN_PATH = "/protocol/openid-connect/token"  # noqa: S105  # an address, not a secret
+
+    def __init__(self, private_key: str, token_url: str) -> None:
+        try:
+            key = load_pem_private_key(private_key.encode(), password=None)
+        except (ValueError, TypeError):
+            # Fixed text: the library's own message could quote the key. A TypeError is a key
+            # with a password.
+            raise ValueError("The private key is not a PEM file without a password.") from None
+        if isinstance(key, EllipticCurvePrivateKey) and isinstance(key.curve, SECP256R1):
+            self._algorithm = "ES256"
+        elif isinstance(key, RSAPrivateKey) and key.key_size >= 2048:
+            self._algorithm = "RS256"
+        else:
+            raise ValueError("The private key must be EC P-256, or RSA of 2048 bits or more.")
+        self._key = key
+        # A signed statement names the issuer, whose token address is always under its own.
+        self._audience = token_url.removesuffix(self.TOKEN_PATH)
+        if self._audience == token_url:
+            raise ValueError(f"KEELIE_TOKEN_URL must end in {self.TOKEN_PATH}")
+
+    def form(self, client_id: str) -> dict[str, str]:
+        """What one token request sends. A new statement each time: Keelie refuses a used one."""
+        now = int(time.time())
+        claims = {
+            "iss": client_id,
+            "sub": client_id,
+            "aud": self._audience,
+            "jti": str(uuid.uuid4()),
+            "iat": now,
+            "exp": now + 60,
+        }
+        return {
+            "client_id": client_id,
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": jwt.encode(
+                claims, self._key, self._algorithm, headers={"kid": self.KID}
+            ),
+        }
 
 
 class KeelieError(Exception):
@@ -142,21 +193,22 @@ def _problem(response: httpx.Response) -> KeelieError:
 
 
 class KeelieClient:
-    """Keelie over HTTP, with the Provider's admin credential."""
+    """Keelie over HTTP, with the Provider's site credential: a key pair, or a client secret."""
 
     def __init__(
         self,
         api: str,
         token_url: str,
         client_id: str,
-        client_secret: str,
+        signs_in_with: KeyPair | str,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         retry_wait: float = 0.5,
     ) -> None:
         self._http = httpx.AsyncClient(base_url=api.rstrip("/"), timeout=20, transport=transport)
         self._token_url = token_url
-        self._auth = (client_id, client_secret)
+        self._client_id = client_id
+        self._signs_in_with = signs_in_with
         self._retry_wait = retry_wait
         self._token: str | None = None
         self._token_expires = 0.0
@@ -173,9 +225,13 @@ class KeelieClient:
         async with self._token_lock:
             if renew or self._token is None or time.monotonic() > self._token_expires - 60:
                 # The token URL is OAuth's, not Keelie's: no X-API-Version here.
-                answer = await self._http.post(
-                    self._token_url, auth=self._auth, data={"grant_type": "client_credentials"}
-                )
+                form = {"grant_type": "client_credentials"}
+                if isinstance(self._signs_in_with, KeyPair):
+                    form |= self._signs_in_with.form(self._client_id)
+                    answer = await self._http.post(self._token_url, data=form)
+                else:
+                    auth = (self._client_id, self._signs_in_with)
+                    answer = await self._http.post(self._token_url, auth=auth, data=form)
                 if answer.status_code != 200:
                     log.error("token mint failed: %s", answer.status_code)
                     raise KeelieError(answer.status_code, "token-mint-failed", None, None)

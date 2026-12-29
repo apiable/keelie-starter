@@ -1,10 +1,11 @@
 """The site's settings. This is the only module that reads the environment.
 
 In `demo` mode the site runs with no Keelie account: an in-memory stand-in plays Keelie, and a
-button plays Stripe. In `live` mode it calls Keelie with the Provider's admin credential, which
+button plays Stripe. In `live` mode it calls Keelie with the Provider's site credential, which
 it reads here and nowhere else.
 """
 
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
@@ -31,11 +32,15 @@ class Settings(BaseSettings):
 
     keelie_mode: Literal["demo", "live"] = "demo"
 
-    # Live mode only. The Provider's admin credential: see docs/prompts/consumer-site/00-context.md
-    # in Keelie. Keep this server as locked down as your own admin tools.
+    # Live mode only. The Provider's site credential (README, "Go live"). It can manage every
+    # Consumer, so keep this server as locked down as your own admin tools. It signs in with one of
+    # three: the path of its private key, the private key itself, for a host that gives secrets as
+    # variables, or a client secret.
     keelie_api: str = ""
     keelie_token_url: str = ""
     keelie_client_id: str = ""
+    keelie_private_key_file: str = ""
+    keelie_private_key: SecretStr = SecretStr("")
     keelie_client_secret: SecretStr = SecretStr("")
     keelie_org_id: str = ""
     keelie_product_id: str = ""
@@ -150,10 +155,18 @@ class Settings(BaseSettings):
     def live_needs_keelie(self) -> Self:
         if self.keelie_mode == "live":
             missing = [name.upper() for name in LIVE_REQUIRED if not getattr(self, name)]
-            if not self.keelie_client_secret.get_secret_value():
-                missing.append("KEELIE_CLIENT_SECRET")
+            ways = {
+                "KEELIE_PRIVATE_KEY_FILE": self.keelie_private_key_file,
+                "KEELIE_PRIVATE_KEY": self.keelie_private_key.get_secret_value(),
+                "KEELIE_CLIENT_SECRET": self.keelie_client_secret.get_secret_value(),
+            }
+            given = [name for name, value in ways.items() if value]
+            if not given:
+                missing.append("KEELIE_PRIVATE_KEY_FILE (or KEELIE_CLIENT_SECRET)")
             if missing:
                 raise ValueError(f"KEELIE_MODE=live needs {', '.join(missing)}")
+            if len(given) > 1:
+                raise ValueError(f"Set only one of {', '.join(given)}")
         return self
 
     @model_validator(mode="after")
@@ -167,6 +180,14 @@ class Settings(BaseSettings):
             if not self.oidc_issuer.startswith("https://"):
                 raise ValueError("OIDC_ISSUER must be an https address")
         return self
+
+    @property
+    def keelie_key(self) -> str | None:
+        """The private key the site signs in to Keelie with, or None when it has a client secret."""
+        if self.keelie_private_key_file:
+            return Path(self.keelie_private_key_file).read_text(encoding="utf-8")
+        # A host that keeps a variable on one line writes each line break as \n.
+        return self.keelie_private_key.get_secret_value().replace("\\n", "\n") or None
 
     @property
     def oidc(self) -> bool:

@@ -8,7 +8,7 @@ It runs in two modes:
 
 - **Demo mode.** No Keelie account and no Stripe account. An in-memory stand-in plays Keelie, and a
   button plays Stripe. Use it to see every page in five minutes.
-- **Live mode.** Calls Keelie with your Provider admin credential. Payments go through Stripe.js
+- **Live mode.** Calls Keelie with a credential of its own. Payments go through Stripe.js
   into your own Stripe account.
 
 > **Status: early.** Keelie is in development, and so is this starter. It is tested against
@@ -46,8 +46,17 @@ credential. Each of the three demo plans shows one way to sell:
 1. Sign up as a Provider and register your API's address. Follow steps 1 and 2 of the
    [Keelie SDK quickstart](https://github.com/apiable/keelie-sdk/blob/main/docs/quickstart.md).
 2. Register your product from its OpenAPI file, then make and publish its plans.
-3. Copy `.env.example` to `.env`. Set `KEELIE_MODE=live`, your admin credential, your org id and
-   your product id.
+3. Make a credential for the site. It manages your customers and reads your plans, and it can't
+   change your company, your products or your plans.
+   - Make a key pair with the commands in
+     [Sign in with a key pair](https://keelie.io/docs/sdks/key-pair.md), and name the file
+     `keelie-site.pem`. Git ignores `.pem` files here. The private key stays on your server.
+   - Ask your agent to call `createOrgCredential` on Keelie's MCP server with the public key and
+     `"purpose": "site"`. Or send the same body to `POST /orgs/{orgId}/credentials` with your
+     admin credential.
+   - Copy `.env.example` to `.env`. Set `KEELIE_MODE=live`, `KEELIE_CLIENT_ID` to the `client_id`
+     of the answer, `KEELIE_PRIVATE_KEY_FILE` to the path of the key, your org id and your product
+     id. If your host gives secrets as variables, set `KEELIE_PRIVATE_KEY` to the key itself.
 4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `COLOR_SCHEME`, `SCOPE_WORDS`. Say what your API does in `ABOUT_HEADING` and `ABOUT`. Set
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
    `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
@@ -65,7 +74,7 @@ The site fails at startup if a live setting is missing, and names it.
 They come from Keelie's consumer-site guide. Keep them when you change the code.
 
 - **Every call to Keelie goes from the server.** The browser never calls Keelie. It never sees your
-  admin secret or a Keelie token. Stripe.js gets three values: the publishable key, the account,
+  credential or a Keelie token. Stripe.js gets three values: the publishable key, the account,
   and the client secret of one payment.
 - **Every id from the browser is checked** against the logged-in user before Keelie is called. An
   id that is not theirs answers `404`.
@@ -74,7 +83,7 @@ They come from Keelie's consumer-site guide. Keep them when you change the code.
 - **A payment is done when Keelie says so**, after Stripe's webhook. The site never marks a payment
   as paid.
 - **Money is an integer of minor units. Credits are decimal strings.** Neither is ever a float.
-- **No secret reaches the log**: not a client secret, a token or a password. The log holds ids and
+- **No secret reaches the log**: not a private key, a client secret, a token or a password. The log holds ids and
   Keelie's `request_id`.
 - **Errors are RFC 9457 problems.** The code branches on the problem type, shows `detail`, and
   logs `request_id`.
