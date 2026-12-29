@@ -1,0 +1,65 @@
+{# One page of your documentation: `docs/` in SITE_DIR, read by docs.py. Needs `docs`, `place`. #}
+{% extends "base.html" %}
+{% set doc = place.page %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block description %}{{ doc.description }}{% endblock %}
+{% block head %}
+  <link rel="canonical" href="{{ settings.site_url.rstrip('/') }}{{ doc.url }}">
+  <link rel="alternate" type="text/markdown" href="/docs/{{ doc.file }}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{ doc.title }} · {{ settings.site_name }}">
+  <meta property="og:description" content="{{ doc.description }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='docs.css').path }}?v={{ css_version }}">
+  <script>document.documentElement.classList.add("js");</script>
+{% endblock %}
+{% block body %} class="docs"{% endblock %}
+{% block main %}
+<div class="docs-bar">
+  <div class="wrap">
+    <nav class="docs-tabs" aria-label="Documentation">
+      {% for tab in docs.tabs %}<a href="{{ tab.url }}"{% if tab is sameas place.tab %} aria-current="true"{% endif %}>{{ tab.title }}</a>{% endfor %}
+    </nav>
+    <div class="docs-find">
+      <button class="docs-find-open" type="button" id="docs-find-open" aria-haspopup="dialog"><span>Search the docs</span><kbd>/</kbd></button>
+    </div>
+  </div>
+</div>
+<div class="wrap docs-page">
+  <button class="docs-menu secondary" type="button" id="docs-menu" aria-expanded="false" aria-controls="docs-side">{{ place.group.title }}: {{ doc.nav_title }}</button>
+  <nav class="docs-side" id="docs-side" aria-label="{{ place.tab.title }}">
+    {% for group in place.tab.groups %}
+    <div class="docs-group">{{ group.title }}</div>
+    <ul>
+      {% for page in group.pages %}<li><a href="{{ page.url }}"{% if page is sameas doc %} aria-current="page"{% endif %}>{{ page.nav_title }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </nav>
+  <article class="docs-text">
+    <div class="docs-crumb">{{ place.tab.title }} <span aria-hidden="true">/</span> {{ place.group.title }}</div>
+    <h1>{{ doc.title }}</h1>
+    <div class="docs-actions"><button class="link" type="button" id="docs-copy" data-markdown="/docs/{{ doc.file }}">Copy page for your agent</button> <a href="/docs/{{ doc.file }}">View as Markdown</a></div>
+    {{ doc.html | safe }}
+    {% if place.previous or place.next %}
+    <nav class="docs-next" aria-label="Previous and next page">
+      {% if place.previous %}<a href="{{ place.previous.url }}"><span>Previous</span>{{ place.previous.nav_title }}</a>{% endif %}
+      {% if place.next %}<a class="next" href="{{ place.next.url }}"><span>Next</span>{{ place.next.nav_title }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </article>
+  {% if doc.headings | length > 1 %}
+  <nav class="docs-toc" aria-label="On this page">
+    <div class="docs-group">On this page</div>
+    <ul>
+      {% for heading in doc.headings %}<li class="level-{{ heading.level }}"><a href="#{{ heading.id }}">{{ heading.text }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  {% endif %}
+</div>
+<dialog class="docs-search" id="docs-search" aria-label="Search the docs">
+  <input type="text" id="docs-query" placeholder="Search the docs" autocomplete="off" spellcheck="false" aria-controls="docs-results">
+  <div class="docs-results" id="docs-results" role="status"></div>
+</dialog>
+<script src="{{ url_for('static', path='docs.js').path }}?v={{ css_version }}"></script>
+{% endblock %}

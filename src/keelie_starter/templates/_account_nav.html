@@ -11,7 +11,7 @@
   </div>
 </div>
 <nav class="tabs" aria-label="Your plan">
-  {% for key, label, path in [('overview', 'Overview', ''), ('usage', 'Usage', '/usage'), ('credentials', 'Credentials', '/credentials'), ('billing', 'Billing', '/billing'), ('plan', 'Plan', '/plan')] %}
+  {% for key, label, path in [('overview', 'Overview', ''), ('usage', 'Usage', '/usage'), ('credentials', 'Credentials', '/credentials'), ('billing', 'Billing', '/billing'), ('plan', 'Plan', '/plan')] if key != 'credentials' or settings.credentials_page %}
   <a href="/subscriptions/{{ s.id }}{{ path }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     # starter's own.
     site_dir: str = ""
 
+    # Whether a customer makes credentials for their code here. Turn it off when your customers use
+    # your product in another way, such as through an agent only.
+    credentials_page: bool = True
+
     # The version of your terms. A Consumer agrees to this exact string before a plan starts.
     terms_version: str = "2026-11-23"
 
@@ -110,7 +114,8 @@ class Settings(BaseSettings):
     # What one credit buys, in your customers' words. Shown next to every price.
     credit_words: str = "1 API call = 1,000 credits"
 
-    # Your API's documentation, if it has a page of its own. Empty hides the link.
+    # Your API's documentation, if it is on another site. Empty links the pages of `docs/` in
+    # SITE_DIR, if you have them, and hides the link if you don't.
     docs_url: str = ""
 
     # An example call for the home page and the "how to use" box: a path on your API.

@@ -35,12 +35,16 @@ from keelie_starter import display
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLink, User
 from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_plans
+from keelie_starter.docs import Docs
+from keelie_starter.docs import load as load_docs
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, KeyPair, action_key
 from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
 from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
+# The files whose change gives every page's styles and scripts a new address.
+OWN_FILES = ("site.css", "docs.css", "docs.js")
 NEEDS_CARD = 'Add a card first (Billing, Card: "Add a card"). Then turn this on.'
 REPO_URL = "https://github.com/apiable/keelie-starter"
 # The most packs a month the automatic top-up form offers, unless one is saved already.
@@ -102,6 +106,9 @@ def create_app(
     # Your own templates first, then the starter's.
     own = [site_dir / "templates"] if site_dir else []
     templates = Jinja2Templates(directory=[*own, HERE / "templates"])
+    docs = load_docs(site_dir / "docs") if site_dir and (site_dir / "docs").is_dir() else None
+    for problem in docs.problems if docs else []:
+        log.warning("docs: %s", problem)
     templates.env.globals.update(
         money=display.money,
         credits_text=display.credits_text,
@@ -114,7 +121,11 @@ def create_app(
         own_icon=bool(site_dir and (site_dir / "static" / "favicon.svg").is_file()),
         # A new stylesheet gets a new address, so no browser keeps the old one.
         oidc_sign_in=oidc is not None,
-        css_version=hashlib.sha256((HERE / "static" / "site.css").read_bytes()).hexdigest()[:10],
+        # The Docs link: your own address, or the pages this site serves.
+        docs_link=settings.docs_url or ("/docs" if docs else ""),
+        css_version=hashlib.sha256(
+            b"".join((HERE / "static" / name).read_bytes() for name in OWN_FILES)
+        ).hexdigest()[:10],
     )
     org_id = DEMO_ORG_ID if settings.demo else settings.keelie_org_id
     product_id = DEMO_PRODUCT_ID if settings.demo else settings.keelie_product_id
@@ -1172,6 +1183,8 @@ def create_app(
 
     @app.get("/subscriptions/{subscription_id}/credentials", response_class=HTMLResponse)
     async def credentials_page(request: Request, subscription_id: str) -> Response:
+        if not settings.credentials_page:
+            raise NotYours
         user, subscription, plan = await account_area(request, subscription_id)
         credentials = [
             await keelie.get_credential(link.id)
@@ -1192,6 +1205,8 @@ def create_app(
     async def create_credential(
         request: Request, subscription_id: str, csrf: str = Form(), n: int = Form()
     ) -> Response:
+        if not settings.credentials_page:
+            raise NotYours
         check_csrf(request, csrf)
         user = current_user(request)
         owned(user, subscription_id)
@@ -1246,6 +1261,46 @@ def create_app(
 
     for path in sorted((site_dir / "templates" / "pages").glob("*.html")) if site_dir else []:
         add_page(path.stem)
+
+    # Your documentation, from the Markdown in `docs/`. Each page is there as Markdown too, for agents.
+
+    def add_docs(docs: Docs) -> None:
+        index = docs.search_index()
+        listing = docs.llms_txt(settings.site_name, site_url)
+        by_file = {each.file: each for each in docs.pages}
+
+        def markdown(text: str) -> Response:
+            return Response(text, media_type="text/markdown", headers={"X-Robots-Tag": "noindex"})
+
+        async def docs_page(request: Request, path: str = "") -> Response:
+            if path.endswith(".md") and path in by_file:
+                return markdown(by_file[path].markdown)
+            # An index page's address with ".md": the links in the file are relative to its own folder.
+            if (
+                path.endswith(".md")
+                and (index_file := path.removesuffix(".md") + "/index.md") in by_file
+            ):
+                return RedirectResponse(f"/docs/{index_file}", status_code=301)
+            place = docs.places.get(f"/docs/{path}" if path else "/docs")
+            if place is None:
+                raise NotYours
+            return page(request, "docs.html", docs=docs, place=place)
+
+        async def docs_search() -> Response:
+            return Response(index, media_type="application/json")
+
+        async def docs_listing() -> Response:
+            return markdown(listing)
+
+        app.add_api_route("/docs/search.json", docs_search, name="docs-search")
+        app.add_api_route("/docs/llms.txt", docs_listing, name="docs-llms")
+        app.add_api_route("/docs", docs_page, response_class=HTMLResponse, name="docs")
+        app.add_api_route(
+            "/docs/{path:path}", docs_page, response_class=HTMLResponse, name="docs-page"
+        )
+
+    if docs:
+        add_docs(docs)
 
     # A page for agents: `templates/pages/index.md` is served as it is, at /index.md.
 

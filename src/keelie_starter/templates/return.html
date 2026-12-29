@@ -5,7 +5,7 @@
 <div class="card narrow">
   <h1 id="headline">{% if card %}Saving your card{% else %}Checking your payment{% endif %}</h1>
   <p id="message">This takes a few seconds.</p>
-  <p id="next" style="display:none">{% if card %}<a class="button" href="/subscriptions/{{ subscription_id }}/billing#auto-top-up">Set up automatic top-up</a>{% else %}<a class="button" href="/subscriptions/{{ subscription_id }}/credentials">Go to your credentials</a>{% endif %}</p>
+  <p id="next" style="display:none">{% if card %}<a class="button" href="/subscriptions/{{ subscription_id }}/billing#auto-top-up">Set up automatic top-up</a>{% elif settings.credentials_page %}<a class="button" href="/subscriptions/{{ subscription_id }}/credentials">Go to your credentials</a>{% else %}<a class="button" href="/subscriptions/{{ subscription_id }}">See your plan</a>{% endif %}</p>
 </div>
 <script>
   // Our server reads the subscription from Keelie every two seconds, for a minute at most.

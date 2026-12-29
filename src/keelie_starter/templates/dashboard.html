@@ -25,7 +25,7 @@
     <div class="actions push">
       {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
       <a class="button {% if s.status == 'past_due' %}secondary{% endif %}" href="/subscriptions/{{ s.id }}">Open</a>
-      {% if s.status == 'active' %}<a class="button secondary" href="/subscriptions/{{ s.id }}/credentials">Credentials</a>{% endif %}
+      {% if s.status == 'active' and settings.credentials_page %}<a class="button secondary" href="/subscriptions/{{ s.id }}/credentials">Credentials</a>{% endif %}
     </div>
   </div>
   {% endfor %}
