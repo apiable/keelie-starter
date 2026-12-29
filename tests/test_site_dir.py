@@ -113,3 +113,24 @@ async def test_the_credentials_pages_can_be_off(folder: Path, shown: bool) -> No
         sent = {"csrf": csrf_of(usage.text), "n": "0"}
         made = await client.post(f"{plan}/credentials", data=sent)
         assert made.status_code == (303 if shown else 404)
+
+
+async def test_your_first_steps_stay_until_the_customer_is_done(folder: Path) -> None:
+    (folder / "templates" / "_account_top.html").write_text(
+        "<h2>Connect {{ rows[0].plan.name }}</h2>"
+        '<form method="post" action="/first-steps/done">'
+        '<input type="hidden" name="csrf" value="{{ csrf }}"></form>'
+    )
+    async with site(folder) as client:
+        await sign_up(client)
+        # With no plan, choosing one comes first.
+        assert "<h2>Connect" not in (await client.get("/")).text
+        await subscribe(client, field_of((await client.get("/plans")).text, "plan_id"))
+        account = (await client.get("/")).text
+        assert account.index("<h2>Connect Growth") < account.index("Balance")
+        assert (await client.post("/first-steps/done", data={"csrf": "no"})).status_code == 404
+        assert "<h2>Connect" in (await client.get("/")).text
+        for _ in range(2):  # A second click changes nothing.
+            done = await client.post("/first-steps/done", data={"csrf": csrf_of(account)})
+            assert (done.status_code, done.headers["location"]) == (303, "/")
+        assert "<h2>Connect" not in (await client.get("/")).text

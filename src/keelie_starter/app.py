@@ -338,7 +338,20 @@ def create_app(
         for link in db.subscriptions(user.id):
             subscription, plan = await synced(user, link)
             rows.append({"subscription": subscription, "plan": plan})
-        return page(request, "dashboard.html", subject_id=subject_id, rows=rows)
+        return page(
+            request,
+            "dashboard.html",
+            subject_id=subject_id,
+            rows=rows,
+            first_steps_done=db.first_steps_done(user.id),
+        )
+
+    @app.post("/first-steps/done")
+    async def first_steps_done(request: Request, csrf: str = Form()) -> Response:
+        """The person is done with `_account_top.html`: the Account page stops showing it."""
+        check_csrf(request, csrf)
+        db.set_first_steps_done(current_user(request).id)
+        return RedirectResponse("/", status_code=303)
 
     async def api_url() -> str:
         """The API's address for the home page: the audience its tokens carry."""
