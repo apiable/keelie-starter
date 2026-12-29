@@ -1169,6 +1169,8 @@ def create_app(
 
     @app.get("/subscriptions/{subscription_id}/credentials", response_class=HTMLResponse)
     async def credentials_page(request: Request, subscription_id: str) -> Response:
+        if not settings.credentials_page:
+            raise NotYours
         user, subscription, plan = await account_area(request, subscription_id)
         credentials = [
             await keelie.get_credential(link.id)
@@ -1189,6 +1191,8 @@ def create_app(
     async def create_credential(
         request: Request, subscription_id: str, csrf: str = Form(), n: int = Form()
     ) -> Response:
+        if not settings.credentials_page:
+            raise NotYours
         check_csrf(request, csrf)
         user = current_user(request)
         owned(user, subscription_id)
