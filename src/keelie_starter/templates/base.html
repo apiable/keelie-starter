@@ -4,16 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ settings.site_name }}{% endblock %} · {{ settings.site_name }}</title>
-  <meta name="description" content="{{ settings.site_tagline }}">
+  <meta name="description" content="{% block description %}{{ settings.site_tagline }}{% endblock %}">
   <link rel="icon" href="{{ url_for('site', path='favicon.svg').path if own_icon else url_for('static', path='favicon.svg').path }}" type="image/svg+xml">
   <link rel="preload" href="{{ url_for('static', path='fonts/archivo-latin.woff2').path }}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{{ url_for('static', path='fonts/source-sans-3-latin.woff2').path }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', path='fonts/fonts.css').path }}?v={{ css_version }}">
   <link rel="stylesheet" href="{{ url_for('static', path='site.css').path }}?v={{ css_version }}">
+  {% block head %}{% endblock %}
   {% include "_head.html" %}
   <style>:root { --accent: {{ settings.accent_color }}; --accent-ink: {{ settings.accent_ink }}; }</style>
 </head>
-<body>
+<body{% block body %}{% endblock %}>
   {% if settings.demo %}
   <div class="demo-banner">Demo mode: no Keelie account and no real payments. Everything is forgotten when the server stops.</div>
   {% endif %}
@@ -22,7 +23,7 @@
       {% include "_brand.html" %}
       <nav class="site-nav" aria-label="Main">
         {% include "_nav.html" %}
-        {% if settings.docs_url %}<a href="{{ settings.docs_url }}">Docs</a>{% endif %}
+        {% if docs_link %}<a href="{{ docs_link }}">Docs</a>{% endif %}
         {% if user %}
           <a href="/">Account</a>
           <a href="/plans">Plans</a>
@@ -39,7 +40,7 @@
   <main>{% block main %}<div class="wrap page">{% block content %}{% endblock %}</div>{% endblock %}</main>
   <footer class="site-footer">
     <div class="wrap">
-      <span>© {{ settings.site_name }} · <a href="/terms">Terms</a>{% if settings.docs_url %} · <a href="{{ settings.docs_url }}">Docs</a>{% endif %}</span>
+      <span>© {{ settings.site_name }} · <a href="/terms">Terms</a>{% if docs_link %} · <a href="{{ docs_link }}">Docs</a>{% endif %}</span>
       <span>Built from <a href="{{ repo_url }}">keelie-starter</a>. Plans, payments and credentials by Keelie.</span>
     </div>
   </footer>

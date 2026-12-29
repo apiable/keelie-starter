@@ -52,7 +52,8 @@ credential. Each of the three demo plans shows one way to sell:
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
    `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
    call answers (the home page shows it), `CREDIT_WORDS` to what one credit buys, such as
-   "1 API call = 1,000 credits", and `DOCS_URL` if your API has a docs page.
+   "1 API call = 1,000 credits", and `DOCS_URL` if your API has docs on another site. You can also
+   [write them here](#your-docs).
    The monthly fee and packs are paid on Stripe Checkout. Set `CHECKOUT=site` to show the card
    form on your own site instead.
 5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
@@ -101,9 +102,49 @@ of the starter without merging it into your changes.
 | `templates/_overview_top.html`, `_get_started.html`, `_no_plan.html` | What a customer does first: the top of a plan's Overview, its "Get started" card, and the line a person with no plan reads. |
 | `templates/pages/how-it-works.html` | A new page, at `/how-it-works`. It can't take an address the site uses. |
 | `templates/pages/index.md` | A page for agents, at `/index.md`, sent as it is. Search engines are asked not to list it. |
+| `docs/` | Your documentation, at `/docs`. See [Your docs](#your-docs). |
 | `static/logo.svg` | A file, at `/site/logo.svg`. A `favicon.svg` here replaces the starter's. |
 
 In demo mode, `DEMO_PLANS` shows your own plans before you publish them in Keelie.
+
+### Your docs
+
+Write your API's documentation as Markdown in `docs/` of your `SITE_DIR`. The site serves it at
+`/docs` with tabs, a sidebar, a search, code blocks with a copy button and links to the next page.
+It needs no build step.
+
+`docs/nav.toml` names the tabs, the groups and the pages, in the order a reader sees them:
+
+```toml
+[[tab]]
+title = "Docs"
+
+[[tab.group]]
+title = "Get started"
+pages = ["index.md", { file = "guides/first-call.md", title = "Your first call" }]
+```
+
+A page is GitHub's Markdown. It starts with `# Title`, and its first paragraph is its description.
+Link to another page by its file, such as `[Errors](../api/errors.md#not-found)`. Four things look
+better here:
+
+| Write | You get |
+|---|---|
+| A fence such as ` ```python title="main.py" ` | A code block with that title |
+| Fences one after the other, each with `tab="Python"`, `tab="Go"` | One block with tabs. The site remembers the reader's choice on every page. |
+| A quote that starts with `**Note:**`, `**Caution:**` or `**Warning:**` | A callout |
+| `<!-- cards -->` on the line before a list of `- [Title](page.md): What it is` | Cards |
+
+Raw HTML is shown as text. Every page is also there as Markdown for agents, at the same address with
+`.md`, and `/docs/llms.txt` lists them all.
+
+Check the links before you publish:
+
+```bash
+uv run python -m keelie_starter.docs path/to/your/site/docs
+```
+
+If your docs are on another site already, set `DOCS_URL` instead.
 
 ## Layout
 
@@ -113,6 +154,7 @@ In demo mode, `DEMO_PLANS` shows your own plans before you publish them in Keeli
 | `src/keelie_starter/keelie.py` | The only module that calls Keelie. |
 | `src/keelie_starter/demo.py` | The in-memory stand-in for Keelie, for demo mode and the tests. |
 | `src/keelie_starter/db.py` | The site's own records: users, sessions, and the ids Keelie gave. |
+| `src/keelie_starter/docs.py` | Your documentation: Markdown in, pages and a search index out. It also checks the links. |
 | `src/keelie_starter/oidc.py` | Sign-in through your own OpenID Connect login, when `OIDC_ISSUER` is set. |
 | `tests/` | The three purchase paths end to end, and the client against a fake transport. No network. |
 | [`example-api/`](example-api/) | **Daylight**, the demo's API: sunrise and sunset, protected by the Keelie SDK. |
