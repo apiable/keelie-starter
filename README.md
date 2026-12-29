@@ -56,6 +56,8 @@ credential. Each of the three demo plans shows one way to sell:
    [write them here](#your-docs).
    The monthly fee and packs are paid on Stripe Checkout. Set `CHECKOUT=site` to show the card
    form on your own site instead.
+   Set `CREDENTIALS_PAGE=false` if your customers make no credential for their code. The site then
+   has no Credentials pages, and `_get_started.html` and `_no_plan.html` need your own text.
 5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
 6. Run it behind https: `uv run uvicorn keelie_starter.asgi:app --host 0.0.0.0 --port 8000`.
 

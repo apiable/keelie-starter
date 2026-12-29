@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # starter's own.
     site_dir: str = ""
 
+    # Whether a customer makes credentials for their code here. Turn it off when your customers use
+    # your product in another way, such as through an agent only.
+    credentials_page: bool = True
+
     # The version of your terms. A Consumer agrees to this exact string before a plan starts.
     terms_version: str = "2026-11-23"
 

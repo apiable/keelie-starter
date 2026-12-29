@@ -8,14 +8,15 @@ import pytest
 from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import Database
-from tests.conftest import field_of, sign_up, subscribe
+from tests.conftest import csrf_of, field_of, sign_up, subscribe
 
 
-def site(folder: Path) -> httpx.AsyncClient:
+def site(folder: Path, *, credentials_page: bool = True) -> httpx.AsyncClient:
     settings = Settings(
         keelie_mode="demo",
         database_path=":memory:",
         site_dir=str(folder),
+        credentials_page=credentials_page,
         demo_currency="eur",
         demo_plans=[{"name": "Growth", "pricing": {"fee": 49900, "credits_per_period": 2500}}],
         _env_file=None,
@@ -96,3 +97,19 @@ async def test_you_say_what_a_customer_does_first(folder: Path) -> None:
     assert overview.index("Connect past_due") < overview.index("Balance")
     assert "Your part" in overview
     assert "Make a credential" not in overview
+
+
+@pytest.mark.parametrize("shown", [True, False])
+async def test_the_credentials_pages_can_be_off(folder: Path, shown: bool) -> None:
+    async with site(folder, credentials_page=shown) as client:
+        await sign_up(client)
+        plan_id = field_of((await client.get("/plans")).text, "plan_id")
+        plan = (await subscribe(client, plan_id)).removesuffix("/pay")
+        usage = await client.get(f"{plan}/usage")
+        assert (">Credentials</a>" in usage.text) is shown
+        page = await client.get(f"{plan}/credentials")
+        assert page.status_code == (200 if shown else 404)
+        # Hidden is also off: a sent form makes nothing. An unpaid plan sends it back otherwise.
+        sent = {"csrf": csrf_of(usage.text), "n": "0"}
+        made = await client.post(f"{plan}/credentials", data=sent)
+        assert made.status_code == (303 if shown else 404)
