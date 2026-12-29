@@ -33,7 +33,7 @@
 {% else %}
   <div class="card narrow" style="text-align:center">
     <h2>You're not on a plan yet</h2>
-    <p class="muted">Choose one to make a credential and start calling {{ settings.site_name }}.</p>
+    <p class="muted">{% include "_no_plan.html" %}</p>
     <p><a class="button" href="/plans">Choose a plan</a></p>
   </div>
 {% endif %}

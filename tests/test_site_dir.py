@@ -8,6 +8,7 @@ import pytest
 from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import Database
+from tests.conftest import field_of, sign_up, subscribe
 
 
 def site(folder: Path) -> httpx.AsyncClient:
@@ -79,3 +80,19 @@ async def test_demo_plans_are_yours(folder: Path) -> None:
 def test_a_missing_folder_stops_the_start(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="SITE_DIR"):
         site(tmp_path / "nowhere")
+
+
+async def test_you_say_what_a_customer_does_first(folder: Path) -> None:
+    templates = folder / "templates"
+    (templates / "_no_plan.html").write_text("Choose one, then connect your agent.")
+    (templates / "_overview_top.html").write_text("<h2>Connect {{ subscription.status }}</h2>")
+    (templates / "_get_started.html").write_text("<h2>Your part</h2>")
+    async with site(folder) as client:
+        await sign_up(client)
+        assert "then connect your agent" in (await client.get("/")).text
+        plan_id = field_of((await client.get("/plans")).text, "plan_id")
+        pay = await subscribe(client, plan_id)
+        overview = (await client.get(pay.removesuffix("/pay"))).text
+    assert overview.index("Connect past_due") < overview.index("Balance")
+    assert "Your part" in overview
+    assert "Make a credential" not in overview

@@ -346,3 +346,12 @@ async def test_the_example_call_goes_to_the_api_address(
         page = await client.get(f"/subscriptions/{sid}/credentials")
     assert called in page.text
     assert "Every token is for <code>https://daylight.example.com/v1</code>" in page.text
+
+
+async def test_the_pages_link_their_own_files_by_path(client: httpx.AsyncClient) -> None:
+    """Behind a proxy that ends TLS, the site sees `http`. A link with a scheme would be `http` too,
+    and a browser blocks it on an `https` page."""
+    page = (await client.get("/signup")).text
+    links = re.findall(r'<link [^>]*href="([^"]+)"', page)
+    assert any(link.startswith("/static/site.css") for link in links)
+    assert all(link.startswith("/") for link in links)
