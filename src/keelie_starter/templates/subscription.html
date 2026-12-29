@@ -28,6 +28,8 @@
     <div class="notice">{% if not s.out_of_credits %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
   {% endif %}
 
+  {% include "_overview_top.html" %}
+
   <div class="stat-grid">
     <div class="stat">
       <div class="label">Balance</div>
@@ -58,12 +60,7 @@
 
   <div class="grid-2">
     <div class="card">
-      <h2>Get started</h2>
-      <ol class="steps small">
-        <li><strong>Make a credential.</strong> It's a client ID and a secret for your code. <a href="/subscriptions/{{ s.id }}/credentials">Go to credentials</a></li>
-        <li><strong>Get a token and call the API.</strong> The credentials page has the commands, ready to copy.</li>
-        <li><strong>Watch your use.</strong> Every call shows on the <a href="/subscriptions/{{ s.id }}/usage">Usage</a> tab.</li>
-      </ol>
+      {% include "_get_started.html" %}
     </div>
     <div class="card">
       {% if s.scopes %}
