@@ -1,4 +1,7 @@
+import json
+import re
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -45,3 +48,11 @@ def test_the_answer_model() -> None:
     answer = daylight(date(2026, 6, 21), 60.1699, 24.9384)
     assert answer.day_length_seconds > 18 * 3600
     assert answer.polar is None
+
+
+def test_the_sample_docs_show_the_real_answer() -> None:
+    docs = Path(__file__).parents[2] / "src" / "keelie_starter" / "sample" / "docs"
+    shown = re.search(r"```json\n(.*?)```", (docs / "first-call.md").read_text(), re.S)
+    assert shown is not None
+    answer = daylight(date(2026, 6, 21), 60.17, 24.94)
+    assert json.loads(shown[1]) == answer.model_dump(mode="json")
