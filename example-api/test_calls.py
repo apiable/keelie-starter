@@ -9,7 +9,7 @@ Settings, all from the environment:
 
     CLIENT_ID, CLIENT_SECRET  a credential made on the site's Credentials page
     TOKEN_URL                 the token endpoint the Credentials page shows
-    API_URL                   where Daylight answers, such as http://127.0.0.1:8097
+    API_URL                   where Daylight answers, such as http://127.0.0.1:8097/v1
 """
 
 import os

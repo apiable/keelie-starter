@@ -284,6 +284,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "keelie-sdk" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
 ]
 
@@ -299,6 +300,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "keelie-sdk", specifier = ">=0.1,<0.2" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "uvicorn", specifier = ">=0.32,<1" },
 ]
 
