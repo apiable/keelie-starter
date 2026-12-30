@@ -1,0 +1,12 @@
+# The sample docs of Daylight, the demo's API. README, "Your docs", says how to write your own.
+
+[[tab]]
+title = "Docs"
+
+[[tab.group]]
+title = "Get started"
+pages = [{ file = "index.md", title = "Overview" }, { file = "first-call.md", title = "First call" }]
+
+[[tab.group]]
+title = "Reference"
+pages = ["authentication.md", "errors.md"]

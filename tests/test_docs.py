@@ -2,8 +2,12 @@
 
 from pathlib import Path
 
+import httpx
 import pytest
 
+from keelie_starter.app import SAMPLE_DOCS, create_app
+from keelie_starter.config import Settings
+from keelie_starter.db import Database
 from keelie_starter.docs import load, slug
 from tests.test_site_dir import site
 
@@ -77,6 +81,31 @@ async def test_a_site_with_no_docs_has_no_link(tmp_path: Path) -> None:
     async with site(tmp_path) as client:
         assert (await client.get("/docs")).status_code == 404
         assert ">Docs</a>" not in (await client.get("/")).text
+
+
+async def test_the_demo_shows_sample_docs(client: httpx.AsyncClient) -> None:
+    assert load(SAMPLE_DOCS).problems == []
+    assert '<a href="/docs">Docs</a>' in (await client.get("/")).text
+    assert "Daylight docs" in (await client.get("/docs")).text
+    assert "Payment required" in (await client.get("/docs/errors")).text
+
+
+async def test_a_live_site_never_shows_the_sample() -> None:
+    settings = Settings(
+        keelie_mode="live",
+        keelie_api="https://api.keelie.test",
+        keelie_token_url="https://api.keelie.test/token",
+        keelie_client_id="site",
+        keelie_client_secret="s",
+        keelie_org_id="org",
+        keelie_product_id="product",
+        database_path=":memory:",
+        _env_file=None,
+    )
+    app = create_app(settings, db=Database(":memory:"))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://site.test") as client:
+        assert (await client.get("/docs")).status_code == 404
 
 
 async def test_the_docs_have_a_frame_and_a_link(folder: Path) -> None:

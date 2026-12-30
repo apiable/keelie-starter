@@ -25,7 +25,8 @@ uv run keelie-starter
 ```
 
 Open <http://127.0.0.1:8000>. Sign up, choose a plan, pay with the demo button, and create a
-credential. Each of the three demo plans shows one way to sell:
+credential. Open **Docs** in the header for the demo's own documentation. Each of the three demo
+plans shows one way to sell:
 
 | Plan | What it shows |
 |---|---|
@@ -150,6 +151,14 @@ better here:
 Raw HTML is shown as text. Every page is also there as Markdown for agents, at the same address with
 `.md`, and `/docs/llms.txt` lists them all.
 
+The demo's pages are an example to start from. Copy them, and change the words:
+
+```bash
+cp -r src/keelie_starter/sample/docs path/to/your/site/
+```
+
+Only demo mode without a `SITE_DIR` shows them. A live site has a Docs link once it has pages of its own.
+
 Check the links before you publish:
 
 ```bash
@@ -167,6 +176,7 @@ If your docs are on another site already, set `DOCS_URL` instead.
 | `src/keelie_starter/demo.py` | The in-memory stand-in for Keelie, for demo mode and the tests. |
 | `src/keelie_starter/db.py` | The site's own records: users, sessions, and the ids Keelie gave. |
 | `src/keelie_starter/docs.py` | Your documentation: Markdown in, pages and a search index out. It also checks the links. |
+| `src/keelie_starter/sample/docs/` | The demo's documentation: Daylight's first call, authentication and errors. |
 | `src/keelie_starter/oidc.py` | Sign-in through your own OpenID Connect login, when `OIDC_ISSUER` is set. |
 | `tests/` | The three purchase paths end to end, and the client against a fake transport. No network. |
 | [`example-api/`](example-api/) | **Daylight**, the demo's API: sunrise and sunset, protected by the Keelie SDK. |

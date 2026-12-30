@@ -43,6 +43,7 @@ from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
 COOKIE = "site_session"
+SAMPLE_DOCS = HERE / "sample" / "docs"
 # The files whose change gives every page's styles and scripts a new address.
 OWN_FILES = ("site.css", "docs.css", "docs.js")
 NEEDS_CARD = 'Add a card first (Billing, Card: "Add a card"). Then turn this on.'
@@ -106,7 +107,11 @@ def create_app(
     # Your own templates first, then the starter's.
     own = [site_dir / "templates"] if site_dir else []
     templates = Jinja2Templates(directory=[*own, HERE / "templates"])
-    docs = load_docs(site_dir / "docs") if site_dir and (site_dir / "docs").is_dir() else None
+    docs_dir = site_dir / "docs" if site_dir else None
+    # The demo shows Daylight's sample docs. A live site never does: they aren't about your API.
+    if settings.demo and not site_dir and not settings.docs_url:
+        docs_dir = SAMPLE_DOCS
+    docs = load_docs(docs_dir) if docs_dir and docs_dir.is_dir() else None
     for problem in docs.problems if docs else []:
         log.warning("docs: %s", problem)
     templates.env.globals.update(

@@ -115,7 +115,7 @@ class Settings(BaseSettings):
     credit_words: str = "1 API call = 1,000 credits"
 
     # Your API's documentation, if it is on another site. Empty links the pages of `docs/` in
-    # SITE_DIR, if you have them, and hides the link if you don't.
+    # SITE_DIR, if you have them, and hides the link if you don't. The demo has sample pages.
     docs_url: str = ""
 
     # An example call for the home page and the "how to use" box: a path on your API.

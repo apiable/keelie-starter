@@ -77,6 +77,8 @@
   function mark() {
     let at = 0;
     heads.forEach((head, index) => { if (head && head.getBoundingClientRect().top < 160) at = index; });
+    // The last sections can be too short to reach that line.
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) at = links.length - 1;
     links.forEach((link, index) => link.classList.toggle("on", index === at));
   }
   if (links.length) {
