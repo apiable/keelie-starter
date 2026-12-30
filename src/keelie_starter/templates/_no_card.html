@@ -1,0 +1,4 @@
+{# A plan with a fee and no saved card: the first month's share was too small to charge, so nobody asked for one. Needs `subscription`, `plan`, `next_month`. #}
+{% if s.status == 'active' and plan.pricing.fee and not s.auto_reload_card_saved and not s.cancel_at_period_end and not s.pending_plan_id %}
+<div class="notice"><strong>No card is saved for this plan.</strong> The next monthly fee, {{ price(plan.pricing.fee, plan.currency) }}, is due on 1 {{ next_month }}. <a href="/subscriptions/{{ s.id }}/billing#card">Add a card</a> before then, or your plan stops until you pay.</div>
+{% endif %}

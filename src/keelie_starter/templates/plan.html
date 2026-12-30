@@ -6,7 +6,7 @@
 <div class="stack">
   {% if error %}<div class="error">{{ error }}</div>{% endif %}
   {% if s.cancel_at_period_end and s.status == 'active' %}
-    <div class="notice"><strong>Your plan ends at the end of this month.</strong> You can use your credits until then.</div>
+    <div class="notice"><strong>Your plan ends at the end of this month.</strong> You can use your credits until then. After that, you can choose a plan again.</div>
   {% elif s.plan_notice and pending %}
     {% include "_price_change.html" %}
   {% elif pending_id %}
@@ -33,7 +33,7 @@
   {% if others and s.status == 'active' and not s.cancel_at_period_end %}
   <div>
     <p class="section-title">Move to another plan</p>
-    <p class="small muted">An upgrade starts today: you pay the difference for the rest of this month, plus VAT where it applies, and get the extra credits at once. A smaller plan starts on 1 {{ next_month }}. Until then, you keep {{ plan.name }} and your balance.</p>
+    <p class="small muted">An upgrade starts today: you pay the difference for the rest of this month, plus VAT where it applies, and get the extra credits at once. If the difference is too small to charge by card, you pay nothing today. A smaller plan starts on 1 {{ next_month }}. Until then, you keep {{ plan.name }} and your balance.</p>
     <div class="grid">
       {% for other in others %}
       {% set plan = other %}
@@ -70,14 +70,14 @@
     </div>
   </div>
   {% elif s.status == 'past_due' %}
-    <div class="notice">Pay this month first, then you can change plan. <a href="/subscriptions/{{ s.id }}/pay">Pay now</a>.</div>
+    <div class="notice">To change plan, <a href="/subscriptions/{{ s.id }}/pay">pay this month</a> first. Or cancel below, which ends this plan straight away, and <a href="/plans">choose another</a>.</div>
   {% endif %}
 
   {% if s.status != 'canceled' and not s.cancel_at_period_end %}
   <div class="card">
     <h2>Cancel</h2>
     {% if s.status == 'active' %}
-      <p class="small muted">Your plan runs to the end of this month, and then stops. There's no refund for the month. Your credentials stop working when the plan ends.</p>
+      <p class="small muted">Your plan runs to the end of this month, and then stops. There's no refund for the month, and credits you haven't used end with it. Your credentials stop working when the plan ends.</p>
     {% else %}
       <p class="small muted">Your plan isn't active, so it ends straight away.</p>
     {% endif %}

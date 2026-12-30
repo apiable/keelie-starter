@@ -4,14 +4,16 @@
 {% include "_account_nav.html" %}
 {% set s = subscription %}
 {% set packs = plan.pricing.credit_packs | sort(attribute='credits') %}
+{% set suggested = plan.pricing.auto_reload %}
 <div class="stack">
+  {% include "_no_card.html" %}
   <div class="grid-2">
     <div class="card">
       <h2>Your plan</h2>
       {% include "_price.html" %}
       <p class="small muted" style="margin-top:12px">
         {% if plan.pricing.fee %}
-          {% if s.paid_period %}Paid through {{ month_text(s.paid_period) }}. The fee is charged to your card on the 1st of each month.{% else %}Not paid yet.{% endif %}
+          {% if s.paid_period %}Paid through {{ month_text(s.paid_period) }}. {% if s.cancel_at_period_end %}Your plan ends then, and we charge no more fees.{% elif s.status == 'canceled' %}Your plan has ended.{% else %}The fee is charged to your card on the 1st of each month.{% endif %}{% else %}Not paid yet.{% endif %}
         {% else %}No monthly fee.{% endif %}
       </p>
       <div class="push actions"><a class="button secondary" href="/subscriptions/{{ s.id }}/plan">Change or cancel</a></div>
@@ -23,7 +25,7 @@
         <p class="small muted">It pays {% if plan.pricing.fee %}the monthly fee and {% endif %}the automatic top-ups you turn on.</p>
       {% else %}
         <p>No card is saved.</p>
-        <p class="small muted">Add a card for automatic top-ups. You pay nothing now.</p>
+        <p class="small muted">{% if s.status == 'active' and plan.pricing.fee %}Add a card for the monthly fee{% if packs %} and automatic top-ups{% endif %}. You pay nothing now.{% elif s.status == 'active' and packs %}Add a card for automatic top-ups. You pay nothing now.{% elif s.status == 'past_due' %}You save one when you pay this month.{% elif s.status == 'active' %}Your plan needs none.{% endif %}</p>
       {% endif %}
       <p class="small muted">Card payments go through Stripe. We never see your card number.</p>
       {% if s.status == 'active' and (packs or plan.pricing.fee) %}
@@ -64,10 +66,11 @@
         <p class="small muted">Your plan sells no packs, so there's nothing to top up.</p>
       {% else %}
         <p class="small muted">When your balance falls below a level, we buy one pack with your saved card, up to the number of packs a month you choose.</p>
+        {% if s.cancel_at_period_end and s.status == 'active' %}<div class="notice" style="margin-bottom:12px">Your plan ends at the end of this month, and credits you haven't used end with it.{% if s.auto_reload %} Turn this off if you don't need more until then.{% endif %}</div>{% endif %}
         {% if s.auto_reload %}
           {% set auto = s.auto_reload %}
           <div class="success" style="margin-bottom:12px" role="status">{% if saved == 'auto' %}Saved. {% endif %}On: below {{ credits_text(auto.threshold) }} credits, we buy {{ credits_text(auto.pack) }} credits{% if auto.monthly_limit %}, up to {{ credits_text(auto.monthly_limit) }} credits a month{% endif %}.
-            {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong>{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong>{% elif s.auto_reload_paused == 'spend_limit' %}<br><strong>Paused: you've reached your usage limit.</strong> Your code gets no new tokens, so we buy nothing. Raise the usage limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'auto_top_up_limit' %}<br><strong>Paused: we bought all the packs you allowed this month.</strong> Allow more packs a month, or it starts again on the 1st.{% elif s.auto_reload_paused == 'no_limit' %}<br><strong>Paused: save this form again to start it.</strong>{% endif %}</div>
+            {% if s.auto_reload_state == 'failed' %}<br><strong>Your bank refused the last charge.</strong> We don't try it again. Use another card above, or <a href="/subscriptions/{{ s.id }}/top-up?for=auto-top-up">buy credits and save the card</a>.{% elif s.auto_reload_state == 'action_required' %}<br><strong>Your bank wants you to confirm the last charge.</strong> <a href="/subscriptions/{{ s.id }}/top-up?for=auto-top-up">Buy credits and save the card</a>, so that you can.{% elif s.auto_reload_paused == 'spend_limit' %}<br><strong>Paused: you've reached your usage limit.</strong> Your code gets no new tokens, so we buy nothing. Raise the usage limit, or it starts again on the 1st.{% elif s.auto_reload_paused == 'auto_top_up_limit' %}<br><strong>Paused: we bought all the packs you allowed this month.</strong> Allow more packs a month, or it starts again on the 1st.{% elif s.auto_reload_paused == 'no_limit' %}<br><strong>Paused: save this form again to start it.</strong>{% endif %}</div>
         {% endif %}
         {% set needs_card = not s.auto_reload_card_saved and not s.auto_reload %}
         {% if needs_card %}<div class="notice" style="margin-bottom:12px"><strong>Add a card to turn this on.</strong> <form method="post" action="/subscriptions/{{ s.id }}/card" style="display:inline" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="attempt" value="{{ card_attempt }}"><button type="submit" class="link">Add a card</button></form>. It costs nothing. Or <a href="/subscriptions/{{ s.id }}/top-up?for=auto-top-up">buy credits and save the card</a>.</div>
@@ -79,9 +82,9 @@
           <input type="hidden" name="turn" value="on">
           <div class="form-row">
             <div><label for="threshold">When the balance falls below</label>
-              <input id="threshold" type="number" min="0" step="1" name="threshold" value="{{ s.auto_reload.threshold if s.auto_reload else (packs[0].credits // 10) }}"></div>
+              <input id="threshold" type="number" min="0" step="1" name="threshold" value="{{ s.auto_reload.threshold if s.auto_reload else (suggested.default_threshold if suggested else packs[0].credits // 10) }}"></div>
             <div><label for="pack">Buy</label>
-              <select id="pack" name="pack">{% for pack in packs %}<option value="{{ pack.credits }}" {% if s.auto_reload and s.auto_reload.pack == pack.credits %}selected{% endif %}>{{ credits_text(pack.credits) }} credits for {{ money(pack.price, plan.currency) }}</option>{% endfor %}</select></div>
+              <select id="pack" name="pack">{% for pack in packs %}<option value="{{ pack.credits }}" {% if (s.auto_reload.pack if s.auto_reload else suggested.default_pack if suggested) == pack.credits %}selected{% endif %}>{{ credits_text(pack.credits) }} credits for {{ money(pack.price, plan.currency) }}</option>{% endfor %}</select></div>
           </div>
           <label for="packs_a_month">Up to</label>
           <select id="packs_a_month" name="packs_a_month">{% for n in packs_a_month_choices %}<option value="{{ n }}" {% if n == packs_a_month %}selected{% endif %}>{{ n }} pack{% if n != 1 %}s{% endif %} a month</option>{% endfor %}</select>
@@ -104,13 +107,13 @@
       <h2>Usage limit</h2>
       <p class="small muted">Stops your code when it has used this many credits in a month.</p>
       {% if limit_error %}<div class="error">{{ limit_error }}</div>{% endif %}
-      {% if saved == 'limit' %}<div class="success" role="status">{% if s.spend_cap is not none %}Saved. Your usage limit is {{ credits_text(s.spend_cap) }} credits a month, and we warn you at {{ s.spend_alert_percent }}%.{% else %}Saved. You have no usage limit.{% endif %}</div>{% endif %}
+      {% if saved == 'limit' %}<div class="success" role="status">{% if s.spend_cap is not none %}Saved. Your usage limit is {{ credits_text(s.spend_cap) }} credits a month, and this site shows a warning at {{ s.spend_alert_percent }}%.{% else %}Saved. You have no usage limit.{% endif %}</div>{% endif %}
       <form method="post" action="/subscriptions/{{ s.id }}/limit" data-once>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <div class="form-row">
           <div><label for="spend_cap">Limit, in credits</label>
             <input id="spend_cap" type="text" inputmode="numeric" name="spend_cap" value="{{ s.spend_cap or '' }}" placeholder="No limit"></div>
-          <div><label for="alert_percent">Warn me at</label>
+          <div><label for="alert_percent">Show a warning here at</label>
             <select id="alert_percent" name="alert_percent">{% for pct in [50, 75, 80, 90, 95] %}<option value="{{ pct }}" {% if pct == s.spend_alert_percent %}selected{% endif %}>{{ pct }}% of the limit</option>{% endfor %}</select></div>
         </div>
         {% if suggestion and s.spend_cap is none %}

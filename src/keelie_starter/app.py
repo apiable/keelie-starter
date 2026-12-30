@@ -59,6 +59,9 @@ REPO_URL = "https://github.com/apiable/keelie-starter"
 # The most packs a month the automatic top-up form offers, unless one is saved already.
 MAX_PACKS_A_MONTH = 12
 
+# In the starter's own terms.html, until you replace it.
+TERMS_PLACEHOLDER = "This page is a placeholder from keelie-starter"
+
 log = logging.getLogger("keelie_starter")
 
 
@@ -145,6 +148,15 @@ def create_app(
     site_url = settings.site_url.rstrip("/")
     # Every Idempotency-Key is a UUIDv5 in this namespace, made from the user and the action.
     key_namespace = uuid.uuid5(uuid.NAMESPACE_URL, f"{site_url}/keelie-idempotency")
+
+    if not settings.demo and templates.env.loader is not None:
+        # Yours in SITE_DIR, or the starter's file with your text: only the placeholder warns.
+        source, _, _ = templates.env.loader.get_source(templates.env, "terms.html")
+        if TERMS_PLACEHOLDER in source:
+            log.warning(
+                "/terms still shows the starter's placeholder, and customers agree to that page "
+                "before a plan starts. Replace templates/terms.html, and set TERMS_VERSION."
+            )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -396,6 +408,12 @@ def create_app(
             rows=rows,
             agents=await agents_of(subject_id),
         )
+
+    @app.get("/account")
+    async def account(request: Request) -> Response:
+        """One address for the account page, such as for `billing_url` in the Keelie SDK."""
+        current_user(request)
+        return RedirectResponse("/", status_code=303)
 
     @app.post("/agents/{agent_id}/disconnect")
     async def disconnect_agent(request: Request, agent_id: str, csrf: str = Form()) -> Response:
@@ -661,6 +679,8 @@ def create_app(
             subscription=subscription,
             plan=plan,
             pending=pending,
+            next_month=display.month_text(next_month()),
+            next_credits=next_credits(subscription, plan),
         )
 
     # Usage: the ledger, read from Keelie.
@@ -731,6 +751,7 @@ def create_app(
             packs_a_month=packs_a_month,
             packs_a_month_choices=sorted({*range(1, MAX_PACKS_A_MONTH + 1), packs_a_month}),
             saved=request.query_params.get("saved", ""),
+            next_month=display.month_text(next_month()),
             # One "Add a card" click: a double click sends the same, so it gets the same page.
             card_attempt=secrets.token_hex(8),
             **({"details": db.billing_details(user.id)} | context),
@@ -878,7 +899,11 @@ def create_app(
         error: str | None = None,
     ) -> Response:
         others = [
-            p for p in await published_plans() if p.id != plan.id and p.currency == plan.currency
+            p
+            for p in await published_plans()
+            if p.id != plan.id
+            and p.currency == plan.currency
+            and (p.id == subscription.pending_plan_id or not dearer_version(subscription, plan, p))
         ]
         return page(
             request,
@@ -916,6 +941,16 @@ def create_app(
             # The same fee and no monthly credits: Keelie moves it now, for nothing.
             or (other.pricing.fee == plan.pricing.fee and other.pricing.credits_per_period == 0)
         }
+
+    def dearer_version(subscription: Subscription, plan: Plan, other: Plan) -> bool:
+        """Whether `other` is a later version of the customer's own plan that costs more and gives
+        nothing more. They keep the price they have, so the site doesn't offer it as an upgrade."""
+        return (
+            other.family == plan.family
+            and charges_more(subscription, plan, other)
+            and other.pricing.credits_per_period <= plan.pricing.credits_per_period
+            and {one.scope for one in other.scopes} <= {one.scope for one in plan.scopes}
+        )
 
     def charges_more(subscription: Subscription, plan: Plan, other: Plan) -> bool:
         """Whether Keelie would charge the card more on `other` by itself: a higher fee, or a
@@ -1549,6 +1584,18 @@ def read_catalog(site_dir: Path) -> str | None:
 def next_month() -> str:
     now = datetime.now(UTC)
     return f"{now.year + 1}-01" if now.month == 12 else f"{now.year}-{now.month + 1:02d}"
+
+
+def next_credits(subscription: Subscription, plan: Plan) -> int | None:
+    """What the plan gives on the 1st of next month. None when it gives none, or when the
+    subscription ends, changes or waits for a payment before that."""
+    if (
+        subscription.status != "active"
+        or subscription.cancel_at_period_end
+        or subscription.pending_plan_id
+    ):
+        return None
+    return plan.pricing.credits_per_period or None
 
 
 def daily_use(entries: list[LedgerEntry], days: int = 30) -> list[dict[str, object]]:

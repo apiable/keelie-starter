@@ -10,6 +10,7 @@
   <ul class="small">
     <li>We charge the fee on the 1st of each month, to the card you use now.</li>
     <li>Your first month is a share of the days left in it, so today's charge and credits can be lower than a full month's.</li>
+    {% if p.credits_per_period and not p.credit_rollover %}<li>The credits in your plan are for one month. What you don't use of them ends with the month.{% if p.credit_packs %} Credits you buy in packs stay for as long as you're on a plan.{% endif %}</li>{% endif %}
     <li>If you cancel, the plan ends at the end of the month. We don't refund the month.</li>
   </ul>
   <p class="small muted">The full terms, version {{ settings.terms_version }}: <a href="/terms">read them</a>.</p>
