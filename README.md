@@ -115,7 +115,7 @@ of the starter without merging it into your changes.
 | `templates/_agents_more.html` | The end of the card with the customer's connected agents, such as a link to connect another. |
 | `templates/_overview_top.html`, `_get_started.html`, `_no_plan.html` | What a customer does first: the top of a plan's Overview, its "Get started" card, and the line a person with no plan reads. |
 | `templates/pages/how-it-works.html` | A new page, at `/how-it-works`. It can't take an address the site uses. |
-| `templates/pages/index.md` | A page for agents, at `/index.md`, sent as it is. Search engines are asked not to list it. |
+| `templates/pages/index.md` | A page for agents, at `/index.md`, sent as it is. |
 | `docs/` | Your documentation, at `/docs`. See [Your docs](#your-docs). |
 | `static/logo.svg` | A file, at `/site/logo.svg`. A `favicon.svg` here replaces the starter's. |
 

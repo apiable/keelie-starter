@@ -65,7 +65,8 @@ async def test_a_markdown_page_is_sent_as_it_is(folder: Path) -> None:
         assert answer.status_code == 200
         assert answer.text == text
         assert answer.headers["content-type"] == "text/markdown; charset=utf-8"
-        assert answer.headers["x-robots-tag"] == "noindex"
+        # Some agents open only pages that a search index holds.
+        assert "x-robots-tag" not in answer.headers
         # The home page keeps its own address.
         assert (await client.get("/")).headers["content-type"].startswith("text/html")
 

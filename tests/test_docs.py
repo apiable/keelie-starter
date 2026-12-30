@@ -148,6 +148,7 @@ async def test_agents_read_markdown_and_the_list(folder: Path) -> None:
         moved = await client.get("/docs/api.md")
         assert (moved.status_code, moved.headers["location"]) == (301, "/docs/api/index.md")
         raw = await client.get("/docs/guides/first-call.md")
+        assert raw.headers["link"].endswith('/docs/guides/first-call>; rel="canonical"')
         assert raw.text == FIRST_CALL
         assert raw.headers["content-type"].startswith("text/markdown")
         listing = (await client.get("/docs/llms.txt")).text
