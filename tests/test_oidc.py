@@ -321,3 +321,30 @@ async def test_a_part_of_someones_reference_is_not_them(
     found = await keelie.find_subject(SUB)
     assert found is not None
     assert found.id != other.id
+
+
+async def test_a_second_logout_from_an_old_page_goes_home(
+    client: httpx.AsyncClient, login: Login
+) -> None:
+    await sign_in(client, login)
+    form = {"csrf": csrf_of((await client.get("/")).text)}
+    await client.post("/logout", data=form)
+    again = await client.post("/logout", data=form)
+    assert (again.status_code, again.headers["location"]) == (303, "/")
+
+
+async def test_the_logout_address_goes_home_and_signs_nobody_out(
+    client: httpx.AsyncClient, login: Login
+) -> None:
+    await sign_in(client, login)
+    answer = await client.get("/logout")
+    assert (answer.status_code, answer.headers["location"]) == (303, "/")
+    assert "Log out" in (await client.get("/")).text
+
+
+async def test_logout_with_a_wrong_token_signs_nobody_out(
+    client: httpx.AsyncClient, login: Login
+) -> None:
+    await sign_in(client, login)
+    assert (await client.post("/logout", data={"csrf": "wrong"})).status_code == 404
+    assert "Log out" in (await client.get("/")).text

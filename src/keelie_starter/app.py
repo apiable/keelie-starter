@@ -53,7 +53,7 @@ HERE = Path(__file__).parent
 COOKIE = "site_session"
 SAMPLE_DOCS = HERE / "sample" / "docs"
 # The files whose change gives every page's styles and scripts a new address.
-OWN_FILES = ("site.css", "docs.css", "docs.js")
+OWN_FILES = ("site.css", "docs.css", "docs.js", "site.js", "return.js")
 NEEDS_CARD = 'Add a card first (Billing, Card: "Add a card"). Then turn this on.'
 REPO_URL = "https://github.com/apiable/keelie-starter"
 # The most packs a month the automatic top-up form offers, unless one is saved already.
@@ -484,6 +484,9 @@ def create_app(
 
     @app.post("/logout")
     async def logout(request: Request, csrf: str = Form()) -> Response:
+        if request.state.session.user_id is None:
+            # Signed out already, in another tab or by an earlier click: this page's token is old.
+            return RedirectResponse("/", status_code=303)
         check_csrf(request, csrf)
         request.state.session = db.new_session(None, old_token=request.state.session.token)
         if oidc:
@@ -496,6 +499,12 @@ def create_app(
                 url = None
             if url:
                 return RedirectResponse(url, status_code=303)
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/logout")
+    async def logout_address() -> Response:
+        """The address typed or reloaded. Only the button signs out: a link on another site could
+        open this address too."""
         return RedirectResponse("/", status_code=303)
 
     # Sign-in through the Provider's own OpenID Connect provider, when OIDC_ISSUER is set.

@@ -2,35 +2,10 @@
 {% block title %}{% if kind == 'card' %}Saving your card{% else %}Checking your payment{% endif %}{% endblock %}
 {% block content %}
 {% set card = kind == 'card' %}
-<div class="card narrow">
+<div class="card narrow" id="return" data-state-url="{{ state_url }}" data-plan-url="/subscriptions/{{ subscription_id }}"{% if card %} data-card{% endif %}>
   <h1 id="headline">{% if card %}Saving your card{% else %}Checking your payment{% endif %}</h1>
   <p id="message">This takes a few seconds.</p>
   <p id="next" style="display:none">{% if card %}<a class="button" href="/subscriptions/{{ subscription_id }}/billing#auto-top-up">Set up automatic top-up</a>{% elif settings.credentials_page %}<a class="button" href="/subscriptions/{{ subscription_id }}/credentials">Go to your credentials</a>{% else %}<a class="button" href="/subscriptions/{{ subscription_id }}">See your plan</a>{% endif %}</p>
 </div>
-<script>
-  // Our server reads the subscription from Keelie every two seconds, for a minute at most.
-  const url = {{ state_url | tojson }};
-  const started = Date.now();
-  async function check() {
-    try {
-      const answer = await fetch(url, { headers: { "Accept": "application/json" } });
-      if (answer.ok) {
-        const state = await answer.json();
-        if (state.done) {
-          document.getElementById("headline").textContent = {{ ("Your card is saved" if card else "Thank you") | tojson }};
-          document.getElementById("message").textContent = {{ card | tojson }} ? "Nothing was charged." : "Your balance is " + state.balance + " credits." + (state.note ? " " + state.note : "");
-          document.getElementById("next").style.display = "block";
-          return;
-        }
-      }
-    } catch (e) {}
-    if (Date.now() - started < 60000) {
-      setTimeout(check, 2000);
-    } else {
-      document.getElementById("headline").textContent = {{ ("Your card is being saved" if card else "Your payment is being processed") | tojson }};
-      document.getElementById("message").innerHTML = 'It can take a little longer. <a href="/subscriptions/{{ subscription_id }}">Check your plan again later</a>.';
-    }
-  }
-  check();
-</script>
+<script src="{{ url_for('static', path='return.js').path }}?v={{ css_version }}"></script>
 {% endblock %}
