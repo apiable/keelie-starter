@@ -300,6 +300,26 @@ def create_app(
     async def published_plans() -> list[Plan]:
         return [p for p in await keelie.list_plans(product_id) if p.status == "published"]
 
+    async def plans_of(user: User) -> dict[str, str]:
+        """The user's subscriptions, by the plan on sale that each one belongs to.
+
+        A new price is a new version of a plan. Someone on an earlier version keeps it, and Keelie
+        refuses them a second subscription, so the version on sale leads to the one they have.
+        """
+        links = db.subscriptions(user.id)
+        mine = {link.plan_id: link.subscription_id for link in links}
+        plans = await keelie.list_plans(product_id)
+        family = {plan.id: plan.family for plan in plans}
+        for plan in plans:
+            if plan.status != "published" or plan.id in mine:
+                continue
+            for link in links:
+                if family.get(link.plan_id) == plan.family:
+                    subscription = await keelie.get_subscription(link.subscription_id)
+                    if subscription.status != "canceled":
+                        mine[plan.id] = link.subscription_id
+        return mine
+
     def next_page_for(subscription: Subscription, plan: Plan) -> str:
         sid = subscription.id
         pricing = plan.pricing
@@ -507,13 +527,13 @@ def create_app(
     ) -> Response:
         subject_id = await ensure_subject(user)
         link_subscriptions(user, await consumer_of(subject_id))
-        mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
         return page(
             request,
             "plans.html",
             status,
             plans=await published_plans(),
-            mine=mine,
+            mine=await plans_of(user),
+            held={link.plan_id for link in db.subscriptions(user.id)},
             subject_id=subject_id,
             error=error,
         )
@@ -531,7 +551,7 @@ def create_app(
         plan = next((p for p in await published_plans() if p.id == plan_id), None)
         if plan is None:
             raise NotYours
-        mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
+        mine = await plans_of(user)
         if plan_id in mine:
             return RedirectResponse(f"/subscriptions/{mine[plan_id]}", status_code=303)
         # A plan with a monthly fee asks on its payment page. One without starts here.
@@ -547,12 +567,23 @@ def create_app(
             subscription = await keelie.create_subscription(subject_id, plan_id, key)
         except KeelieError as error:
             if error.code == "entity-conflict":
-                # Most often already on this plan. The type alone can't say so: read the subject.
+                # Most often already on this plan, or on an earlier version of it. The type alone
+                # can't say so: read the subject.
                 subject = await keelie.get_subject(subject_id)
-                found = next((s for s in subject.subscriptions if s.plan_id == plan_id), None)
+                versions = {
+                    p.id for p in await keelie.list_plans(product_id) if p.family == plan.family
+                }
+                found = next(
+                    (
+                        s
+                        for s in subject.subscriptions
+                        if s.plan_id in versions and s.status != "canceled"
+                    ),
+                    None,
+                )
                 if found is None:
                     raise
-                db.add_subscription(user.id, plan_id, found.id)
+                db.add_subscription(user.id, found.plan_id, found.id)
                 if agreed:
                     db.add_consent(found.id, settings.terms_version)
                 return RedirectResponse(f"/subscriptions/{found.id}", status_code=303)

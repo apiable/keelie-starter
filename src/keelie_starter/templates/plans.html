@@ -13,7 +13,7 @@
     {% include "_plan_card.html" %}
     <div class="push">
     {% if plan.id in mine %}
-      <a class="button secondary wide" href="/subscriptions/{{ mine[plan.id] }}">Your plan: open it</a>
+      <a class="button secondary wide" href="/subscriptions/{{ mine[plan.id] }}">{% if plan.id in held %}Your plan: open it{% else %}You have an earlier version: open it{% endif %}</a>
     {% else %}
       <form method="post" action="/subscribe" data-once>
         <input type="hidden" name="csrf" value="{{ csrf }}">

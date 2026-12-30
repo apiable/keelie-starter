@@ -40,6 +40,12 @@ class Plan(KeelieModel):
     currency: str
     pricing: Pricing
     scopes: list[PlanScope] = []
+    # The same for every version of a plan. A new price is a new version, with an id of its own.
+    plan_family_id: str | None = None
+
+    @property
+    def family(self) -> str:
+        return self.plan_family_id or self.id
 
 
 class PlanPage(KeelieModel):

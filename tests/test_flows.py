@@ -278,6 +278,60 @@ async def test_a_plan_without_a_fee_needs_the_terms(
     assert len((await keelie.get_subject(subject)).subscriptions) == (status == 303)
 
 
+def new_version(keelie: DemoKeelie, plan_id: str) -> str:
+    """What the Provider does to change a price: the old version goes off sale."""
+    old = keelie.plans[plan_id]
+    new = old.model_copy(update={"id": f"{plan_id}-v2", "plan_family_id": old.family})
+    keelie.plans[new.id] = new
+    keelie.plans[plan_id] = old.model_copy(
+        update={"status": "archived", "plan_family_id": old.family}
+    )
+    return new.id
+
+
+async def test_a_new_version_of_a_plan_leads_to_the_one_the_person_has(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    new = new_version(keelie, FREE)
+
+    page = await client.get("/plans")
+    assert "You have an earlier version: open it" in page.text
+    assert f'name="plan_id" value="{new}"' not in page.text
+    form = {"csrf": csrf_of(page.text), "plan_id": new, "agree": TERMS}
+    answer = await client.post("/subscribe", data=form)
+    assert answer.headers["location"] == f"/subscriptions/{sid}"
+    assert keelie.subscriptions[sid].plan_id == FREE
+
+    # They can move to it themselves, from their plan's own page.
+    assert new in (await client.get(f"/subscriptions/{sid}/plan")).text
+
+
+async def test_a_site_that_lost_its_records_finds_the_earlier_version(keelie: DemoKeelie) -> None:
+    db = Database(":memory:")
+    settings = Settings(keelie_mode="demo", database_path=":memory:", _env_file=None)
+    transport = httpx.ASGITransport(app=create_app(settings, keelie, db))
+    async with httpx.AsyncClient(transport=transport, base_url="http://site.test") as client:
+        await sign_up(client)
+        sid = subscription_id_of(await subscribe(client, FREE))
+        new = new_version(keelie, FREE)
+        with db.connect() as rows:
+            rows.execute("DELETE FROM subscriptions")
+        assert await subscribe(client, new) == f"/subscriptions/{sid}"
+        assert "You have an earlier version: open it" in (await client.get("/plans")).text
+
+
+async def test_someone_who_canceled_can_choose_the_new_version(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    old = subscription_id_of(await subscribe(client, FREE))
+    keelie.subscriptions[old].status = "canceled"
+    new = new_version(keelie, FREE)
+    assert subscription_id_of(await subscribe(client, new)) != old
+
+
 async def test_the_site_keeps_the_terms_a_free_plan_agreed_to(keelie: DemoKeelie) -> None:
     db = Database(":memory:")
     settings = Settings(keelie_mode="demo", database_path=":memory:", _env_file=None)
