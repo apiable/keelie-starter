@@ -20,14 +20,21 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from html import escape
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -1403,6 +1410,34 @@ def create_app(
 
     for path in sorted((site_dir / "templates" / "pages").glob("*.md")) if site_dir else []:
         add_markdown(path)
+
+    # For search engines: the pages that anyone can open. A page of your own that says `noindex`
+    # is left out.
+
+    listed = ["/", "/terms"]
+    for path in sorted((site_dir / "templates" / "pages").glob("*.html")) if site_dir else []:
+        if "noindex" not in path.read_text(encoding="utf-8"):
+            listed.append(f"/{path.stem}")
+    listed += [each.url for each in docs.pages] if docs else []
+    sitemap = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "".join(
+            f"  <url><loc>{escape(site_url + quote(each))}</loc></url>\n"
+            for each in dict.fromkeys(listed)
+        )
+        + "</urlset>\n"
+    )
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    async def sitemap_xml() -> Response:
+        return Response(sitemap, media_type="application/xml")
+
+    @app.get("/robots.txt", include_in_schema=False)
+    async def robots_txt() -> Response:
+        # `/auth/` only starts a sign-in. Every other private page sends a visitor there.
+        lines = ["User-agent: *", "Disallow: /auth/", "", f"Sitemap: {site_url}/sitemap.xml"]
+        return PlainTextResponse("\n".join(lines) + "\n")
 
     return app
 
