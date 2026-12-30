@@ -1192,9 +1192,19 @@ def create_app(
     ) -> Response:
         """What the return page polls: our server reads Keelie, the browser reads us."""
         user = current_user(request)
-        owned(user, subscription_id)
+        link = owned(user, subscription_id)
         subscription = await keelie.get_subscription(subscription_id)
         done = subscription.status == "active"
+        note = ""
+        if kind == "pay" and done:
+            # A first month holds the share of the days left in it, so fewer credits than the plan
+            # says. Without a reason next to it, the balance looks like a mistake.
+            full = (await keelie.get_plan(link.plan_id)).pricing.credits_per_period
+            if Decimal(subscription.credit_balance) < full:
+                note = (
+                    "Your first month holds the share of the days left in it. "
+                    f"On the 1st you get the full {display.credits_text(full)}."
+                )
         if kind == "card":
             done = subscription.auto_reload_card_saved
         if kind == "upgrade":
@@ -1209,6 +1219,7 @@ def create_app(
                 "done": done,
                 "status": subscription.status,
                 "balance": display.credits_text(subscription.credit_balance),
+                "note": note,
             }
         )
 
