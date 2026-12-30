@@ -312,7 +312,10 @@ class DemoKeelie:
         if plan.status != "published":
             raise KeelieError(409, "plan-not-published", "That plan is not on sale.", None)
         if any(
-            s.subject_id == subject_id and s.plan_id == plan_id for s in self.subscriptions.values()
+            s.subject_id == subject_id
+            and s.status != "canceled"
+            and self.plans[s.plan_id].family == plan.family
+            for s in self.subscriptions.values()
         ):
             raise KeelieError(409, "entity-conflict", "Already subscribed to that plan.", None)
         status: SubscriptionStatus = "past_due" if plan.pricing.fee > 0 else "active"
