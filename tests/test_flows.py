@@ -31,6 +31,17 @@ async def test_the_home_page_shows_the_plans(client: httpx.AsyncClient) -> None:
     assert "keelie-starter" in page.text
 
 
+async def test_every_plan_names_the_terms_above_its_button(client: httpx.AsyncClient) -> None:
+    await sign_up(client)
+    page = await client.get("/plans")
+    forms = re.findall(r'<form method="post" action="/subscribe".*?</form>', page.text, re.DOTALL)
+    assert len(forms) == 3
+    for form in forms:
+        assert form.index('href="/terms"') < form.index("<button")
+    # A plan with a fee has its checkbox on the payment page.
+    assert ["before you pay" in form for form in forms] == ['name="agree"' not in f for f in forms]
+
+
 async def test_signup_makes_one_subject(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:
     answer = await sign_up(client)
     assert answer.status_code == 303

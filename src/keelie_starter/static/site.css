@@ -187,6 +187,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-5) 0; }
 .page { padding-top: var(--space-6); padding-bottom: var(--space-7); }
 .stack > * + * { margin-top: var(--space-5); }
 .grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+/* Wide enough that a plan's credits stay on one line, so the rows of the cards stand level. */
+.grid-plans { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .grid-2 { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .row { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .spread { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
@@ -280,6 +282,9 @@ fieldset:disabled { opacity: 0.55; }
 
 label { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); margin: var(--space-4) 0 var(--space-1); }
 label.inline { display: flex; gap: var(--space-3); align-items: flex-start; font-weight: 400; color: var(--ink); margin: var(--space-3) 0; font-size: 0.875rem; }
+/* The line about the terms on a plan without a checkbox: the same box as `label.inline`, so the lines
+   of the cards in a row stand level. */
+.terms-line { color: var(--ink); margin: var(--space-3) 0; font-size: 0.875rem; }
 label.inline input { margin-top: 0.3em; flex: none; }
 label.inline > span { flex: 1; min-width: 0; }
 input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
