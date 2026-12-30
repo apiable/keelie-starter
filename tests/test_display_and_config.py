@@ -1,8 +1,10 @@
+import re
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+import keelie_starter
 from keelie_starter.config import Settings
 from keelie_starter.display import credits_text, money, per_credit
 
@@ -60,3 +62,16 @@ def test_live_mode_takes_one_way_to_sign_in(tmp_path: Path) -> None:
 
 def test_demo_mode_needs_nothing() -> None:
     assert Settings(_env_file=None).demo
+
+
+def test_no_page_has_a_script_of_its_own() -> None:
+    """A site that sends a content security policy blocks inline scripts and `onsubmit`, silently: a
+    cancel button that asked "are you sure?" then cancels at once. Two are known: the docs' one
+    line, which a policy names by hash, and the card form of CHECKOUT=site, which needs Stripe's."""
+    templates = Path(keelie_starter.__file__).parent / "templates"
+    found = {
+        path.name
+        for path in templates.rglob("*.html")
+        if re.search(r"<script>|\son[a-z]+=", path.read_text())
+    }
+    assert found == {"docs.html", "checkout.html"}

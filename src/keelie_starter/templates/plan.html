@@ -81,7 +81,7 @@
     {% else %}
       <p class="small muted">Your plan isn't active, so it ends straight away.</p>
     {% endif %}
-    <form method="post" action="/subscriptions/{{ s.id }}/cancel" data-once onsubmit='return confirm({{ ("Cancel " ~ plan.name ~ "? This can’t be undone.") | tojson }});'>
+    <form method="post" action="/subscriptions/{{ s.id }}/cancel" data-once data-confirm="Cancel {{ plan.name }}? This can’t be undone.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="danger" type="submit">Cancel {{ plan.name }}</button>
     </form>

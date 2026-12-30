@@ -4,7 +4,7 @@
   {% for agent in agents %}
   <div class="agent">
     <div>{% if agents | length > 1 %}<strong>{{ agent.name }}</strong> {% endif %}<span class="small muted">Connected {{ date_text(agent.connected_at) }}</span></div>
-    <form method="post" action="/agents/{{ agent.id }}/disconnect" data-once onsubmit='return confirm({{ ("Disconnect " ~ agent.name ~ "? It can keep working for up to 30 minutes. What it set up stays.") | tojson }});'>
+    <form method="post" action="/agents/{{ agent.id }}/disconnect" data-once data-confirm="Disconnect {{ agent.name }}? It can keep working for up to 30 minutes. What it set up stays.">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="danger small" type="submit">Disconnect</button>
     </form>
