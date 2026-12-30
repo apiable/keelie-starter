@@ -4,6 +4,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
@@ -103,11 +104,13 @@ def keelie() -> DemoKeelie:
 
 
 @pytest.fixture
-def app(keelie: DemoKeelie, login: Login) -> FastAPI:
+def app(keelie: DemoKeelie, login: Login, tmp_path: Path) -> FastAPI:
+    (tmp_path / "templates").mkdir()
     settings = Settings(
         keelie_mode="demo",
         database_path=":memory:",
         site_url="http://site.test",
+        site_dir=str(tmp_path),
         oidc_issuer=ISSUER,
         oidc_client_id=CLIENT_ID,
         oidc_client_secret=SECRET,
@@ -260,6 +263,27 @@ async def test_a_plan_the_agent_adds_later_shows_too(
     free = next(p for p in keelie.plans.values() if p.name == "Free")
     subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
     assert f"/subscriptions/{subscription.id}" in (await client.get("/plans")).text
+
+
+async def test_the_pages_know_when_the_persons_agent_is_connected(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie, tmp_path: Path
+) -> None:
+    for name in ("_account_top.html", "_overview_top.html"):
+        (tmp_path / "templates" / name).write_text(
+            "{% if not agent_connected %}Connect your agent{% endif %}"
+        )
+    subject = await keelie.create_subject("Ada", SUB, "agent-1")
+    free = next(p for p in keelie.plans.values() if p.name == "Free")
+    subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
+    await sign_in(client, login)
+    pages = ("/", f"/subscriptions/{subscription.id}")
+    for page in pages:
+        assert "Connect your agent" in (await client.get(page)).text
+
+    connected = {"agent_connected_at": "2026-10-12T09:45:00Z"}
+    keelie.subjects[subject.id] = keelie.subjects[subject.id].model_copy(update=connected)
+    for page in pages:
+        assert "Connect your agent" not in (await client.get(page)).text
 
 
 async def test_a_part_of_someones_reference_is_not_them(

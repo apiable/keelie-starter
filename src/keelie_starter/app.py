@@ -38,7 +38,7 @@ from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_pl
 from keelie_starter.docs import Docs
 from keelie_starter.docs import load as load_docs
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, KeyPair, action_key
-from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
+from keelie_starter.models import LedgerEntry, Payment, Plan, Subject, Subscription
 from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
@@ -278,13 +278,22 @@ def create_app(
         log.info("subject %s made for user %s", subject.id, user.id)
         return subject.id
 
-    async def link_subscriptions(user: User, subject_id: str | None) -> None:
-        """Show what the person subscribed to somewhere else, such as through their agent. Only
-        with your own login: without it, every subscription starts on this site."""
+    async def consumer_of(subject_id: str | None) -> Subject | None:
+        """The person's Consumer in Keelie. Only with your own login: without it, no agent can sign
+        in as them, and every subscription starts on this site."""
         if oidc is None or subject_id is None:
+            return None
+        return await keelie.get_subject(subject_id)
+
+    def agent_connected(subject: Subject | None) -> bool:
+        return subject is not None and subject.agent_connected_at is not None
+
+    def link_subscriptions(user: User, subject: Subject | None) -> None:
+        """Show what the person subscribed to somewhere else, such as through their agent."""
+        if subject is None:
             return
         known = {link.subscription_id for link in db.subscriptions(user.id)}
-        for found in (await keelie.get_subject(subject_id)).subscriptions:
+        for found in subject.subscriptions:
             if found.id not in known and found.status != "canceled":
                 db.add_subscription(user.id, found.plan_id, found.id)
 
@@ -338,7 +347,8 @@ def create_app(
                 request, "home.html", plans=await published_plans(), api_url=await api_url()
             )
         subject_id = await ensure_subject(user)
-        await link_subscriptions(user, subject_id)
+        subject = await consumer_of(subject_id)
+        link_subscriptions(user, subject)
         rows = []
         for link in db.subscriptions(user.id):
             subscription, plan = await synced(user, link)
@@ -348,15 +358,8 @@ def create_app(
             "dashboard.html",
             subject_id=subject_id,
             rows=rows,
-            first_steps_done=db.first_steps_done(user.id),
+            agent_connected=agent_connected(subject),
         )
-
-    @app.post("/first-steps/done")
-    async def first_steps_done(request: Request, csrf: str = Form()) -> Response:
-        """The person is done with `_account_top.html`: the Account page stops showing it."""
-        check_csrf(request, csrf)
-        db.set_first_steps_done(current_user(request).id)
-        return RedirectResponse("/", status_code=303)
 
     async def api_url() -> str:
         """The API's address for the home page: the audience its tokens carry."""
@@ -503,7 +506,7 @@ def create_app(
         request: Request, user: User, status: int = 200, error: str = ""
     ) -> Response:
         subject_id = await ensure_subject(user)
-        await link_subscriptions(user, subject_id)
+        link_subscriptions(user, await consumer_of(subject_id))
         mine = {link.plan_id: link.subscription_id for link in db.subscriptions(user.id)}
         return page(
             request,
@@ -582,6 +585,7 @@ def create_app(
             request,
             "subscription.html",
             tab="overview",
+            agent_connected=agent_connected(await consumer_of(subscription.subject_id)),
             subscription=subscription,
             plan=plan,
             pending=pending,

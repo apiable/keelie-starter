@@ -69,6 +69,8 @@ class Subject(KeelieModel):
     id: str
     display_name: str
     external_ref: str | None = None
+    # When a person's agent first signed in as this Consumer. None from a Keelie without it.
+    agent_connected_at: str | None = None
     subscriptions: list[SubjectSubscription] = []
 
 

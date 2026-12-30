@@ -111,7 +111,7 @@ of the starter without merging it into your changes.
 |---|---|
 | `templates/home.html` | Replaces the starter's template with the same name. Any template works. |
 | `templates/_brand.html`, `_nav.html`, `_head.html` | Your logo, extra links in the header, and extra tags in each page's head. |
-| `templates/_account_top.html` | The first steps on the Account page, above the plans. Empty until you replace it. A form that posts `csrf` to `/first-steps/done` hides it for that customer. |
+| `templates/_account_top.html` | The top of the Account page, above the plans. Empty until you replace it. `agent_connected` is true once the customer's agent has signed in to Keelie, so you can stop showing how to connect one. |
 | `templates/_overview_top.html`, `_get_started.html`, `_no_plan.html` | What a customer does first: the top of a plan's Overview, its "Get started" card, and the line a person with no plan reads. |
 | `templates/pages/how-it-works.html` | A new page, at `/how-it-works`. It can't take an address the site uses. |
 | `templates/pages/index.md` | A page for agents, at `/index.md`, sent as it is. Search engines are asked not to list it. |
