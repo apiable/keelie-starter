@@ -10,5 +10,5 @@
     {% endfor %}
   {% endif %}
   {% for s in plan.scopes %}<li>{{ settings.scope_words.get(s.scope, s.scope) }}</li>{% endfor %}
-  {% if p.fee %}<li>Change or cancel any month</li>{% endif %}
+  {% if p.fee %}<li>Change or cancel any month</li>{% elif p.credits_per_period %}<li>No card needed to start</li>{% endif %}
 </ul>
