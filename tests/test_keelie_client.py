@@ -200,6 +200,21 @@ async def test_find_subject_wants_the_whole_reference(client: KeelieClient, keel
     assert await client.find_subject("auth0|ab") is None
 
 
+async def test_agents_are_read_and_disconnected_under_their_consumer(
+    client: KeelieClient, keelie: Keelie
+) -> None:
+    agent = {"id": "a1", "name": "Claude", "connected_at": "2026-12-30T08:00:00Z"}
+    keelie.on("/subjects/s1/agents", httpx.Response(200, json={"items": [agent]}))
+    keelie.on("/subjects/s1/agents/a1", httpx.Response(204))
+    assert [each.name for each in await client.list_agents("s1")] == ["Claude"]
+    await client.disconnect_agent("s1", "a1")
+    assert (keelie.sent[1].method, keelie.sent[1].url.path) == ("DELETE", "/subjects/s1/agents/a1")
+    # An id from a form stays one part of the path.
+    with pytest.raises(KeelieError):
+        await client.disconnect_agent("s1", "../../s2")
+    assert keelie.sent[2].url.raw_path == b"/subjects/s1/agents/..%2F..%2Fs2"
+
+
 def pem(key: ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey) -> str:
     return key.private_bytes(
         serialization.Encoding.PEM,

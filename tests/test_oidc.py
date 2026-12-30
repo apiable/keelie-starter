@@ -4,7 +4,6 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
@@ -19,6 +18,8 @@ from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import Database
 from keelie_starter.demo import DemoKeelie
+from keelie_starter.keelie import KeelieError
+from keelie_starter.models import Agent
 from keelie_starter.oidc import OidcClient
 
 from .conftest import csrf_of
@@ -104,13 +105,11 @@ def keelie() -> DemoKeelie:
 
 
 @pytest.fixture
-def app(keelie: DemoKeelie, login: Login, tmp_path: Path) -> FastAPI:
-    (tmp_path / "templates").mkdir()
+def app(keelie: DemoKeelie, login: Login) -> FastAPI:
     settings = Settings(
         keelie_mode="demo",
         database_path=":memory:",
         site_url="http://site.test",
-        site_dir=str(tmp_path),
         oidc_issuer=ISSUER,
         oidc_client_id=CLIENT_ID,
         oidc_client_secret=SECRET,
@@ -265,25 +264,53 @@ async def test_a_plan_the_agent_adds_later_shows_too(
     assert f"/subscriptions/{subscription.id}" in (await client.get("/plans")).text
 
 
-async def test_the_pages_know_when_the_persons_agent_is_connected(
-    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie, tmp_path: Path
+async def test_a_person_sees_their_agents_and_disconnects_one(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie
 ) -> None:
-    for name in ("_account_top.html", "_overview_top.html"):
-        (tmp_path / "templates" / name).write_text(
-            "{% if not agent_connected %}Connect your agent{% endif %}"
-        )
-    subject = await keelie.create_subject("Ada", SUB, "agent-1")
-    free = next(p for p in keelie.plans.values() if p.name == "Free")
-    subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
     await sign_in(client, login)
-    pages = ("/", f"/subscriptions/{subscription.id}")
-    for page in pages:
-        assert "Connect your agent" in (await client.get(page)).text
+    assert "connected agent" not in (await client.get("/")).text
+    [subject] = keelie.subjects.values()
+    claude, cursor, other = (
+        Agent(id=agent_id, name=name, connected_at="2026-12-30T08:00:00Z")
+        for agent_id, name in (
+            ("agent-1", "Claude"),
+            ("agent-2", "<b>Cursor</b>"),
+            ("agent-other", "Codex"),
+        )
+    )
+    keelie.agents = {subject.id: [claude, cursor], "someone-else": [other]}
 
-    connected = {"agent_connected_at": "2026-10-12T09:45:00Z"}
-    keelie.subjects[subject.id] = keelie.subjects[subject.id].model_copy(update=connected)
-    for page in pages:
-        assert "Connect your agent" not in (await client.get(page)).text
+    both = (await client.get("/")).text
+    assert "Your connected agents</h2>" in both
+    assert "&lt;b&gt;Cursor" in both
+    assert "<b>Cursor" not in both
+    assert "Codex" not in both
+
+    refused = await client.post("/agents/agent-1/disconnect", data={"csrf": "no"})
+    assert refused.status_code == 404
+    csrf = both.split('name="csrf" value="')[1].split('"')[0]
+    # The second is a second click. The last is another person's agent, and stays.
+    for agent_id in ("agent-2", "agent-2", "agent-other"):
+        done = await client.post(f"/agents/{agent_id}/disconnect", data={"csrf": csrf})
+        assert (done.status_code, done.headers["location"]) == (303, "/")
+    assert "Your connected agent: Claude</h2>" in (await client.get("/")).text
+    await client.post("/agents/agent-1/disconnect", data={"csrf": csrf})
+    assert keelie.agents == {subject.id: [], "someone-else": [other]}
+    assert "connected agent" not in (await client.get("/")).text
+
+
+async def test_the_account_page_shows_when_keelie_cant_say_which_agents(
+    client: httpx.AsyncClient,
+    login: Login,
+    keelie: DemoKeelie,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await sign_in(client, login)
+    down = AsyncMock(side_effect=KeelieError(503, "issuer-unavailable", None, None))
+    monkeypatch.setattr(keelie, "list_agents", down)
+    account = await client.get("/")
+    assert account.status_code == 200
+    assert "connected agent" not in account.text
 
 
 async def test_a_part_of_someones_reference_is_not_them(

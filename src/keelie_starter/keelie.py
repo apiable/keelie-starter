@@ -10,6 +10,7 @@ import logging
 import time
 import uuid
 from typing import Protocol
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -19,6 +20,8 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from pydantic import BaseModel
 
 from keelie_starter.models import (
+    Agent,
+    AgentPage,
     CheckoutPage,
     Credential,
     CredentialCreated,
@@ -118,6 +121,8 @@ class KeelieApi(Protocol):
     async def create_subject(self, display_name: str, external_ref: str, key: str) -> Subject: ...
     async def get_subject(self, subject_id: str) -> Subject: ...
     async def find_subject(self, external_ref: str) -> Subject | None: ...
+    async def list_agents(self, subject_id: str) -> list[Agent]: ...
+    async def disconnect_agent(self, subject_id: str, agent_id: str) -> None: ...
     async def list_plans(self, product_id: str) -> list[Plan]: ...
     async def get_plan(self, plan_id: str) -> Plan: ...
     async def create_subscription(
@@ -331,6 +336,12 @@ class KeelieClient:
 
     async def get_subject(self, subject_id: str) -> Subject:
         return await self._read(Subject, "GET", f"/subjects/{subject_id}")
+
+    async def list_agents(self, subject_id: str) -> list[Agent]:
+        return (await self._read(AgentPage, "GET", f"/subjects/{subject_id}/agents")).items
+
+    async def disconnect_agent(self, subject_id: str, agent_id: str) -> None:
+        await self.call("DELETE", f"/subjects/{subject_id}/agents/{quote(agent_id, safe='')}")
 
     async def find_subject(self, external_ref: str) -> Subject | None:
         """The Consumer with exactly this reference. Keelie's search matches a part of the name or

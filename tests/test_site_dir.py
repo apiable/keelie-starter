@@ -117,7 +117,7 @@ async def test_the_credentials_pages_can_be_off(folder: Path, shown: bool) -> No
 
 async def test_you_add_to_the_top_of_the_account_page(folder: Path) -> None:
     (folder / "templates" / "_account_top.html").write_text(
-        "<h2>Connect {{ rows[0].plan.name }}{{ agent_connected }}</h2>"
+        "<h2>Connect {{ rows[0].plan.name }}{{ agents | length }}</h2>"
     )
     async with site(folder) as client:
         await sign_up(client)
@@ -125,4 +125,4 @@ async def test_you_add_to_the_top_of_the_account_page(folder: Path) -> None:
         assert "<h2>Connect" not in (await client.get("/")).text
         await subscribe(client, field_of((await client.get("/plans")).text, "plan_id"))
         account = (await client.get("/")).text
-    assert account.index("<h2>Connect GrowthFalse") < account.index("Balance")
+    assert account.index("<h2>Connect Growth0") < account.index("Balance")

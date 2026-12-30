@@ -9,6 +9,7 @@
 {% if not subject_id %}
   <div class="notice">We're still setting up your account. Reload this page in a minute.</div>
 {% endif %}
+{% if agents %}{% include "_agents.html" %}{% endif %}
 {% if rows %}
   {% include "_account_top.html" %}
   <div class="grid">

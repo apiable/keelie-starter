@@ -343,6 +343,10 @@ details[open] > summary { margin-bottom: var(--space-2); }
 .account-head h1 { margin: 0; }
 .account-head .crumb { font-size: 0.8125rem; color: var(--muted); margin-bottom: var(--space-1); }
 .account-head .crumb a { color: var(--muted); }
+.agents-card { margin-bottom: var(--space-5); }
+.agents-card h2 { overflow-wrap: anywhere; }
+.agent { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.agent + .agent { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); margin-bottom: var(--space-5); overflow-x: auto; scrollbar-width: none; }
 .tabs a { padding: var(--space-3) var(--space-3); font-size: 0.9375rem; font-weight: 400; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs a:hover { color: var(--ink); }
