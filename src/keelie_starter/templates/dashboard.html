@@ -24,6 +24,7 @@
     {% if s.status == 'past_due' %}<div class="notice" style="margin-top:16px">This month isn't paid yet. Your code can't get tokens until it is.</div>{% endif %}
     {% if s.spend_alert_reached or s.limit_reached %}<div class="{{ 'error' if s.limit_reached else 'notice' }}" style="margin-top:16px">{{ limit_title(s) }}{% if s.limit_reached %} Your calls are refused until next month.{% endif %}</div>{% endif %}
     {% if s.credits_alert_reached and s.status == 'active' %}<div class="notice" style="margin-top:16px">{% if not s.out_of_credits %}Your credits are running low.{% else %}You have no credits. Your calls are refused until you get more.{% endif %}</div>{% endif %}
+    {% if s.plan_notice and row.pending and s.status == 'active' and not s.cancel_at_period_end %}<div class="notice" style="margin-top:16px">New price from 1 {{ month_text(s.plan_notice.month) }}.{% if s.plan_notice.acceptance_required and not s.plan_notice.accepted_at %} Your plan ends that day unless you accept it.{% endif %} <a href="/subscriptions/{{ s.id }}/plan">See the new price</a>.</div>{% endif %}
     <div class="actions push">
       {% if s.status == 'past_due' %}<a class="button" href="/subscriptions/{{ s.id }}/pay">Pay now</a>{% endif %}
       <a class="button {% if s.status == 'past_due' %}secondary{% endif %}" href="/subscriptions/{{ s.id }}">Open</a>

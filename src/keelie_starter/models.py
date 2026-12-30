@@ -107,6 +107,16 @@ class AutoReloadSettings(KeelieModel):
     monthly_limit: int | None = None
 
 
+class PlanNotice(KeelieModel):
+    """A new price that the Provider announced. The plan is the subscription's `pending_plan_id`."""
+
+    # The first month on the new plan, YYYY-MM in UTC.
+    month: str
+    # True when the subscription ends as `month` starts, unless the customer accepts first.
+    acceptance_required: bool
+    accepted_at: str | None = None
+
+
 class Subscription(KeelieModel):
     id: str
     subject_id: str
@@ -116,8 +126,10 @@ class Subscription(KeelieModel):
     scopes: list[str] = []
     # The last month whose fee is paid, YYYY-MM in UTC. None on a plan with no fee.
     paid_period: str | None = None
-    # The plan it moves to at the start of next month, after `:change-plan`.
+    # The plan it moves to: at the start of next month, or in the month of `plan_notice`.
     pending_plan_id: str | None = None
+    # Set when the Provider announced the move. None when the customer asked for it.
+    plan_notice: PlanNotice | None = None
     # True after `:cancel`: it ends at the end of this month.
     cancel_at_period_end: bool = False
     # Credits used this UTC month, and the Consumer's own usage limit (None: no limit).

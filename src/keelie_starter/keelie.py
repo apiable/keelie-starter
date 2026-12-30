@@ -129,7 +129,10 @@ class KeelieApi(Protocol):
         self, subject_id: str, plan_id: str, key: str
     ) -> Subscription: ...
     async def get_subscription(self, subscription_id: str) -> Subscription: ...
-    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription: ...
+    async def change_plan(
+        self, subscription_id: str, plan_id: str, consent_ref: str | None = None
+    ) -> Subscription: ...
+    async def accept_plan_change(self, subscription_id: str, consent_ref: str) -> Subscription: ...
     async def cancel(self, subscription_id: str) -> Subscription: ...
     async def update_subscription(self, subscription_id: str, patch: Json) -> Subscription: ...
     async def ledger(self, subscription_id: str) -> list[LedgerEntry]: ...
@@ -389,13 +392,25 @@ class KeelieClient:
     async def get_subscription(self, subscription_id: str) -> Subscription:
         return await self._read(Subscription, "GET", f"/subscriptions/{subscription_id}")
 
-    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription:
+    async def change_plan(
+        self, subscription_id: str, plan_id: str, consent_ref: str | None = None
+    ) -> Subscription:
         """From the start of next month. The subscription's own plan takes a pending change back.
+
+        `consent_ref` when the customer's card will be charged more: Keelie refuses it without.
 
         No Idempotency-Key in the contract: the same plan twice is the same outcome.
         """
         path = f"/subscriptions/{subscription_id}:change-plan"
-        return await self._read(Subscription, "POST", path, body={"plan_id": plan_id})
+        body: Json = {"plan_id": plan_id}
+        if consent_ref is not None:
+            body["consent_ref"] = consent_ref
+        return await self._read(Subscription, "POST", path, body=body)
+
+    async def accept_plan_change(self, subscription_id: str, consent_ref: str) -> Subscription:
+        """The customer accepts the new price that the Provider announced. Twice changes nothing."""
+        path = f"/subscriptions/{subscription_id}:accept-plan-change"
+        return await self._read(Subscription, "POST", path, body={"consent_ref": consent_ref})
 
     async def cancel(self, subscription_id: str) -> Subscription:
         """An active subscription ends at the end of this month. Cancelling twice changes nothing."""

@@ -1,0 +1,22 @@
+{# A new price that the Provider announced. Needs `subscription`, `plan` and `pending`, the new plan. #}
+{% set s = subscription %}{% set n = s.plan_notice %}{% set month = month_text(n.month) %}
+<div class="notice" id="new-price">
+  <p><strong>{% if pending.name == plan.name %}{{ plan.name }} has a new price from 1 {{ month }}.{% else %}You move from {{ plan.name }} to {{ pending.name }} on 1 {{ month }}.{% endif %}</strong></p>
+  <ul class="small">
+    {% for what, one in [('Now', plan), ('From 1 ' ~ month, pending)] %}
+    <li>{{ what }}: {% if one.pricing.fee %}{{ price(one.pricing.fee, one.currency) }} a {{ one.pricing.period }}{% else %}no monthly fee{% endif %}{% if one.pricing.credits_per_period %}, {{ credits_text(one.pricing.credits_per_period) }} credits each {{ one.pricing.period }}{% endif %}{% for pack in one.pricing.credit_packs | sort(attribute='credits') %}{{ ', and ' if loop.first else ', ' }}{{ credits_text(pack.credits) }} more credits for {{ price(pack.price, one.currency) }}{% endfor %}.</li>
+    {% endfor %}
+  </ul>
+  {% if n.accepted_at %}
+  <p class="small">You accepted the new price. You can still <a href="/subscriptions/{{ s.id }}/plan">change plan or cancel</a>.</p>
+  {% elif n.acceptance_required %}
+  <p class="small">If you don't accept it, your plan ends on that day and you pay nothing more. You can also <a href="/subscriptions/{{ s.id }}/plan">change plan or cancel</a>.</p>
+  <form method="post" action="/subscriptions/{{ s.id }}/accept-plan-change" data-once>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree to the <a href="/terms">terms</a>, and to the new price from 1 {{ month }}.</span></label>
+    <button type="submit">Accept the new price</button>
+  </form>
+  {% else %}
+  <p class="small">You don't need to do anything to keep your plan. If you don't want the new price, <a href="/subscriptions/{{ s.id }}/plan">change plan or cancel</a> before then.</p>
+  {% endif %}
+</div>
