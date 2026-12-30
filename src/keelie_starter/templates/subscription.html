@@ -16,6 +16,8 @@
   {% endif %}
   {% if s.cancel_at_period_end and s.status == 'active' %}
     <div class="notice">This plan ends at the end of this month. You can use your credits until then.</div>
+  {% elif s.plan_notice and pending %}
+    {% include "_price_change.html" %}
   {% elif pending %}
     <div class="info">You move to <strong>{{ pending.name }}</strong> at the start of next month. <a href="/subscriptions/{{ s.id }}/plan">Change that</a>.</div>
   {% endif %}

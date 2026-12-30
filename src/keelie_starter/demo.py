@@ -25,6 +25,7 @@ from keelie_starter.models import (
     LedgerEntryType,
     Payment,
     Plan,
+    PlanNotice,
     PlanScope,
     Pricing,
     Subject,
@@ -104,6 +105,7 @@ class _Sub:
     scopes: list[str]
     paid_period: str | None = None
     pending_plan_id: str | None = None
+    plan_notice: PlanNotice | None = None
     cancel_at_period_end: bool = False
     spent: Decimal = Decimal(0)
     spend_cap: Decimal | None = None
@@ -221,6 +223,7 @@ class DemoKeelie:
             scopes=sub.scopes,
             paid_period=sub.paid_period,
             pending_plan_id=sub.pending_plan_id,
+            plan_notice=sub.plan_notice,
             cancel_at_period_end=sub.cancel_at_period_end,
             spent_this_month=_text(sub.spent),
             spend_cap=None if sub.spend_cap is None else _text(sub.spend_cap),
@@ -342,11 +345,31 @@ class DemoKeelie:
     async def get_subscription(self, subscription_id: str) -> Subscription:
         return self._read(self._sub(subscription_id))
 
-    async def change_plan(self, subscription_id: str, plan_id: str) -> Subscription:
+    def announce(self, subscription_id: str, plan_id: str, month: str, *, business: bool) -> None:
+        """What a Provider does with `:announce-plan-change`. Not part of a site's API."""
+        sub = self._sub(subscription_id)
+        sub.pending_plan_id = plan_id
+        sub.plan_notice = PlanNotice(month=month, acceptance_required=not business)
+
+    async def accept_plan_change(self, subscription_id: str, consent_ref: str) -> Subscription:
+        sub = self._sub(subscription_id)
+        if sub.plan_notice is None:
+            raise KeelieError(422, "plan-change-not-allowed", "No plan change waits.", None)
+        if sub.plan_notice.accepted_at is None:
+            sub.plan_notice = sub.plan_notice.model_copy(update={"accepted_at": _now()})
+        return self._read(sub)
+
+    async def change_plan(
+        self, subscription_id: str, plan_id: str, consent_ref: str | None = None
+    ) -> Subscription:
         sub = self._sub(subscription_id)
         if sub.status != "active":
             raise KeelieError(409, "subscription-not-active", "Only an active plan changes.", None)
         if plan_id == sub.plan_id:
+            if sub.plan_notice is not None:
+                raise KeelieError(
+                    422, "plan-change-not-allowed", "The Provider announced this change.", None
+                )
             sub.pending_plan_id = None
             return self._read(sub)
         now, new = await self.get_plan(sub.plan_id), await self.get_plan(plan_id)
@@ -361,7 +384,10 @@ class DemoKeelie:
             for s in self.subscriptions.values()
         ):
             raise KeelieError(409, "entity-conflict", "You're on that plan already.", None)
+        if new.pricing.fee > now.pricing.fee and consent_ref is None:
+            raise KeelieError(422, "plan-change-not-allowed", "Send `consent_ref`.", None)
         sub.pending_plan_id = plan_id
+        sub.plan_notice = None
         return self._read(sub)
 
     async def cancel(self, subscription_id: str) -> Subscription:

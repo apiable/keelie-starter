@@ -339,6 +339,64 @@ async def test_someone_who_canceled_can_choose_the_new_version(
     assert subscription_id_of(await subscribe(client, new)) != old
 
 
+async def test_a_private_customer_accepts_a_new_price(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    new = new_version(keelie, FREE)
+    pricing = keelie.plans[new].pricing.model_copy(update={"fee": 500})
+    keelie.plans[new] = keelie.plans[new].model_copy(update={"pricing": pricing})
+    keelie.announce(sid, new, "2027-02", business=False)
+
+    assert "New price from 1 February 2027" in (await client.get("/")).text
+    for path in ("", "/plan"):
+        shown = (await client.get(f"/subscriptions/{sid}{path}")).text
+        assert "$5 a month" in shown
+        assert "your plan ends on that day" in shown
+        # The customer can't call off the Provider's change, so no button says so.
+        assert "Stay on" not in shown
+
+    form = {"csrf": csrf_of(shown)}
+    accept = f"/subscriptions/{sid}/accept-plan-change"
+    assert (await client.post(accept, data=form)).status_code == 422
+    done = await client.post(accept, data=form | {"agree": TERMS})
+    assert done.headers["location"] == f"/subscriptions/{sid}/plan"
+    after = (await client.get(done.headers["location"])).text
+    assert "You accepted the new price" in after
+    assert "Accept the new price</button>" not in after
+
+    # Called off by the Provider while the page was open.
+    keelie.subscriptions[sid].plan_notice = keelie.subscriptions[sid].pending_plan_id = None
+    late = await client.post(accept, data=form | {"agree": TERMS})
+    assert late.status_code == 409
+    assert "planned any more" in late.text
+
+
+async def test_a_business_sees_a_new_price_and_has_nothing_to_do(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    keelie.announce(sid, new_version(keelie, FREE), "2027-02", business=True)
+    shown = (await client.get(f"/subscriptions/{sid}")).text
+    assert "You don't need to do anything" in shown.replace("&#39;", "'")
+    assert "Accept the new price" not in shown
+
+
+async def test_a_move_that_charges_more_needs_a_tick(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    """Such as when the plan can't be upgraded at once."""
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    page = await client.get(f"/subscriptions/{sid}/plan")
+    path, form = f"/subscriptions/{sid}/change-plan", {"csrf": csrf_of(page.text), "plan_id": PRO}
+    assert (await client.post(path, data=form)).status_code == 422
+    assert (await client.post(path, data=form | {"agree": TERMS})).status_code == 303
+    assert keelie.subscriptions[sid].pending_plan_id == PRO
+
+
 async def test_the_site_keeps_the_terms_a_free_plan_agreed_to(keelie: DemoKeelie) -> None:
     db = Database(":memory:")
     settings = Settings(keelie_mode="demo", database_path=":memory:", _env_file=None)

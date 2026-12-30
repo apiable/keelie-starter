@@ -7,6 +7,8 @@
   {% if error %}<div class="error">{{ error }}</div>{% endif %}
   {% if s.cancel_at_period_end and s.status == 'active' %}
     <div class="notice"><strong>Your plan ends at the end of this month.</strong> You can use your credits until then.</div>
+  {% elif s.plan_notice and pending %}
+    {% include "_price_change.html" %}
   {% elif pending_id %}
     {% set pending = (others | selectattr('id', 'equalto', pending_id) | first) %}
     <div class="info">
@@ -51,11 +53,14 @@
             {% endif %}
           </form>
           {% elif other.id == pending_id %}
-            <span class="status pending">Starts 1 {{ next_month }}</span>
+            <span class="status pending">Starts 1 {{ month_text(s.plan_notice.month) if s.plan_notice else next_month }}</span>
           {% else %}
           <form method="post" action="/subscriptions/{{ s.id }}/change-plan" data-once>
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="plan_id" value="{{ other.id }}">
+            {% if other.id in dearer %}
+            <label class="inline small"><input type="checkbox" name="agree" value="{{ settings.terms_version }}" required> <span>I agree to the <a href="/terms">terms</a>, and to the new prices from 1 {{ next_month }}.</span></label>
+            {% endif %}
             <button class="secondary wide" type="submit">Move to {{ other.name }}</button>
           </form>
           {% endif %}

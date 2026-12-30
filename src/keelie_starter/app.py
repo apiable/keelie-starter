@@ -353,6 +353,12 @@ def create_app(
             db.set_plan(user.id, link.subscription_id, subscription.plan_id)
         return subscription, await keelie.get_plan(subscription.plan_id)
 
+    async def announced(subscription: Subscription) -> Plan | None:
+        """The plan of a new price that the Provider announced, to show beside the one they have."""
+        if subscription.plan_notice is None or subscription.pending_plan_id is None:
+            return None
+        return await keelie.get_plan(subscription.pending_plan_id)
+
     async def account_area(
         request: Request, subscription_id: str
     ) -> tuple[User, Subscription, Plan]:
@@ -380,7 +386,8 @@ def create_app(
         rows = []
         for link in db.subscriptions(user.id):
             subscription, plan = await synced(user, link)
-            rows.append({"subscription": subscription, "plan": plan})
+            pending = await announced(subscription)
+            rows.append({"subscription": subscription, "plan": plan, "pending": pending})
         return page(
             request,
             "dashboard.html",
@@ -872,6 +879,9 @@ def create_app(
             plan=plan,
             others=others,
             upgrades=upgrade_costs(subscription, plan, others),
+            # They charge the card more from next month, so they need a tick.
+            dearer={o.id for o in others if charges_more(subscription, plan, o)},
+            pending=await announced(subscription),
             # Plans that cost nothing more: they start today with nothing to pay.
             free_moves={o.id for o in others if o.pricing.fee == plan.pricing.fee},
             pending_id=subscription.pending_plan_id,
@@ -897,17 +907,65 @@ def create_app(
             or (other.pricing.fee == plan.pricing.fee and other.pricing.credits_per_period == 0)
         }
 
+    def charges_more(subscription: Subscription, plan: Plan, other: Plan) -> bool:
+        """Whether Keelie would charge the card more on `other` by itself: a higher fee, or a
+        dearer pack for the automatic top-up. Keelie then asks for the customer's consent."""
+        if other.pricing.fee > plan.pricing.fee:
+            return True
+        if subscription.auto_reload is None:
+            return False
+        pack = subscription.auto_reload.pack
+        now, new = (
+            next((one.price for one in p.pricing.credit_packs if one.credits == pack), None)
+            for p in (plan, other)
+        )
+        return now is not None and new is not None and new > now
+
+    @app.post("/subscriptions/{subscription_id}/accept-plan-change")
+    async def accept_plan_change(
+        request: Request, subscription_id: str, csrf: str = Form(), agree: str = Form("")
+    ) -> Response:
+        """The customer accepts the new price that the Provider announced."""
+        check_csrf(request, csrf)
+        user, subscription, plan = await account_area(request, subscription_id)
+        if agree != settings.terms_version:
+            error = "Tick the box to accept the new price."
+            return await plan_view(request, user, subscription, plan, 422, error)
+        try:
+            await keelie.accept_plan_change(subscription_id, settings.terms_version)
+        except KeelieError as error:
+            if error.code == "plan-change-not-allowed":
+                # Called off since the page was made. The page says what holds now.
+                user, subscription, plan = await account_area(request, subscription_id)
+                gone = "This price change isn't planned any more."
+                return await plan_view(request, user, subscription, plan, 409, gone)
+            raise
+        db.add_consent(subscription_id, settings.terms_version)
+        log.info("new price accepted for %s", subscription_id)
+        return RedirectResponse(f"/subscriptions/{subscription_id}/plan", status_code=303)
+
     @app.post("/subscriptions/{subscription_id}/change-plan")
     async def change_plan(
-        request: Request, subscription_id: str, csrf: str = Form(), plan_id: str = Form()
+        request: Request,
+        subscription_id: str,
+        csrf: str = Form(),
+        plan_id: str = Form(),
+        agree: str = Form(""),
     ) -> Response:
         check_csrf(request, csrf)
         user, subscription, plan = await account_area(request, subscription_id)
-        allowed = {p.id for p in await published_plans() if p.currency == plan.currency}
+        allowed = {p.id: p for p in await published_plans() if p.currency == plan.currency}
         if plan_id != plan.id and plan_id not in allowed:
             raise NotYours
+        consent = None
+        if plan_id != plan.id and charges_more(subscription, plan, allowed[plan_id]):
+            if agree != settings.terms_version:
+                error = "Tick the box to agree to the terms."
+                return await plan_view(request, user, subscription, plan, 422, error)
+            consent = settings.terms_version
+            db.add_consent(subscription_id, consent)
         try:
-            await keelie.change_plan(subscription_id, plan_id)
+            await keelie.change_plan(subscription_id, plan_id, consent)
         except KeelieError as error:
             if error.code in {
                 "subscription-not-active",
