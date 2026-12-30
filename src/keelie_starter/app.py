@@ -35,7 +35,7 @@ from keelie_starter import display
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database, Session, SubscriptionLink, User
 from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_plans
-from keelie_starter.docs import Docs
+from keelie_starter.docs import Docs, Page
 from keelie_starter.docs import load as load_docs
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, KeyPair, action_key
 from keelie_starter.models import Agent, LedgerEntry, Payment, Plan, Subscription
@@ -1339,12 +1339,19 @@ def create_app(
         listing = docs.llms_txt(settings.site_name, site_url)
         by_file = {each.file: each for each in docs.pages}
 
-        def markdown(text: str) -> Response:
-            return Response(text, media_type="text/markdown", headers={"X-Robots-Tag": "noindex"})
+        def markdown(each: Page) -> Response:
+            # The same text as the page, so search engines are told which of the two to list. Not
+            # `noindex`: the web tool of some agents opens only pages that a search index holds.
+            page_url = f"{site_url}{each.url}"
+            return Response(
+                each.markdown,
+                media_type="text/markdown",
+                headers={"Link": f'<{page_url}>; rel="canonical"'},
+            )
 
         async def docs_page(request: Request, path: str = "") -> Response:
             if path.endswith(".md") and path in by_file:
-                return markdown(by_file[path].markdown)
+                return markdown(by_file[path])
             # An index page's address with ".md": the links in the file are relative to its own folder.
             if (
                 path.endswith(".md")
@@ -1360,7 +1367,7 @@ def create_app(
             return Response(index, media_type="application/json")
 
         async def docs_listing() -> Response:
-            return markdown(listing)
+            return Response(listing, media_type="text/markdown")
 
         app.add_api_route("/docs/search.json", docs_search, name="docs-search")
         app.add_api_route("/docs/llms.txt", docs_listing, name="docs-llms")
@@ -1372,17 +1379,14 @@ def create_app(
     if docs:
         add_docs(docs)
 
-    # A page for agents: `templates/pages/index.md` is served as it is, at /index.md.
+    # A page for agents: `templates/pages/index.md` is served as it is, at /index.md. Search indexes
+    # may keep it: the web tool of some agents, Codex's too, opens only pages that are in one.
 
     def add_markdown(path: Path) -> None:
         text = path.read_text(encoding="utf-8")
 
         async def own_markdown() -> Response:
-            return Response(
-                text,
-                media_type="text/markdown",
-                headers={"X-Robots-Tag": "noindex"},
-            )
+            return Response(text, media_type="text/markdown")
 
         app.add_api_route(f"/{path.name}", own_markdown, name=f"markdown-{path.stem}")
 
