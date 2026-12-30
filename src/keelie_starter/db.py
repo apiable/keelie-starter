@@ -52,10 +52,6 @@ CREATE TABLE IF NOT EXISTS consents (
     agreed_at REAL NOT NULL,
     PRIMARY KEY (subscription_id, consent_ref)
 );
-CREATE TABLE IF NOT EXISTS first_steps_done (
-    user_id TEXT PRIMARY KEY REFERENCES users(id),
-    done_at REAL NOT NULL
-);
 CREATE TABLE IF NOT EXISTS top_ups (
     subscription_id TEXT NOT NULL,
     n INTEGER NOT NULL,
@@ -342,22 +338,6 @@ class Database:
                 "INSERT OR IGNORE INTO consents (subscription_id, consent_ref, agreed_at)"
                 " VALUES (?, ?, ?)",
                 (subscription_id, consent_ref, time.time()),
-            )
-
-    # The first steps on the Account page, `_account_top.html`: shown until the person is done.
-
-    def first_steps_done(self, user_id: str) -> bool:
-        with self.connect() as db:
-            row = db.execute(
-                "SELECT 1 FROM first_steps_done WHERE user_id = ?", (user_id,)
-            ).fetchone()
-            return row is not None
-
-    def set_first_steps_done(self, user_id: str) -> None:
-        with self.connect() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO first_steps_done (user_id, done_at) VALUES (?, ?)",
-                (user_id, time.time()),
             )
 
     # Top-ups: one row for each purchase started, numbered, so the key comes from the action.

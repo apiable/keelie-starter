@@ -9,8 +9,9 @@
 {% if not subject_id %}
   <div class="notice">We're still setting up your account. Reload this page in a minute.</div>
 {% endif %}
+{% if agents %}{% include "_agents.html" %}{% endif %}
 {% if rows %}
-  {% if not first_steps_done %}{% include "_account_top.html" %}{% endif %}
+  {% include "_account_top.html" %}
   <div class="grid">
   {% for row in rows %}
   {% set subscription = row.subscription %}{% set s = subscription %}{% set plan = row.plan %}

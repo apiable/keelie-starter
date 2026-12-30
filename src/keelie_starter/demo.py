@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from keelie_starter.keelie import Json, KeelieError
 from keelie_starter.models import (
+    Agent,
     AutoReloadSettings,
     CheckoutPage,
     Credential,
@@ -172,6 +173,8 @@ class DemoKeelie:
     api_url: str = "https://daylight.example.com/v1"
     plans: dict[str, Plan] = field(default_factory=lambda: {p.id: p for p in demo_plans()})
     subjects: dict[str, Subject] = field(default_factory=dict)
+    # The agents connected as each subject. The demo has no login for an agent, so none ever comes.
+    agents: dict[str, list[Agent]] = field(default_factory=dict)
     subscriptions: dict[str, _Sub] = field(default_factory=dict)
     credentials: dict[str, _Cred] = field(default_factory=dict)
     # The answer each Idempotency-Key got the first time, so a retry gets it again.
@@ -289,6 +292,15 @@ class DemoKeelie:
             if s.subject_id == subject_id
         ]
         return subject.model_copy(update={"subscriptions": mine})
+
+    async def list_agents(self, subject_id: str) -> list[Agent]:
+        return list(self.agents.get(subject_id, []))
+
+    async def disconnect_agent(self, subject_id: str, agent_id: str) -> None:
+        held = self.agents.get(subject_id, [])
+        self.agents[subject_id] = [agent for agent in held if agent.id != agent_id]
+        if len(self.agents[subject_id]) == len(held):
+            raise KeelieError(404, "entity-not-found", "No such agent.", None)
 
     async def find_subject(self, external_ref: str) -> Subject | None:
         for subject in self.subjects.values():

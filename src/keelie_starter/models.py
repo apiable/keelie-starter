@@ -71,6 +71,18 @@ class SubjectSubscription(KeelieModel):
     status: SubscriptionStatus
 
 
+class Agent(KeelieModel):
+    """An agent that a person connected, by the name it gives itself."""
+
+    id: str
+    name: str
+    connected_at: str
+
+
+class AgentPage(KeelieModel):
+    items: list[Agent]
+
+
 class Subject(KeelieModel):
     id: str
     display_name: str

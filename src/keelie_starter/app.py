@@ -38,7 +38,7 @@ from keelie_starter.demo import DEMO_ORG_ID, DEMO_PRODUCT_ID, DemoKeelie, own_pl
 from keelie_starter.docs import Docs
 from keelie_starter.docs import load as load_docs
 from keelie_starter.keelie import KeelieApi, KeelieClient, KeelieError, KeyPair, action_key
-from keelie_starter.models import LedgerEntry, Payment, Plan, Subscription
+from keelie_starter.models import Agent, LedgerEntry, Payment, Plan, Subscription
 from keelie_starter.oidc import OidcClient, SignInError
 
 HERE = Path(__file__).parent
@@ -278,6 +278,17 @@ def create_app(
         log.info("subject %s made for user %s", subject.id, user.id)
         return subject.id
 
+    async def agents_of(subject_id: str | None) -> list[Agent] | None:
+        """The agents connected as this person. None when Keelie can't say: the page still shows,
+        and says nothing about agents."""
+        if subject_id is None:
+            return None
+        try:
+            return await keelie.list_agents(subject_id)
+        except KeelieError as error:
+            log.warning("agents not read: %s request_id=%s", error.code, error.request_id)
+            return None
+
     async def link_subscriptions(user: User, subject_id: str | None) -> None:
         """Show what the person subscribed to somewhere else, such as through their agent. Only
         with your own login: without it, every subscription starts on this site."""
@@ -368,14 +379,23 @@ def create_app(
             "dashboard.html",
             subject_id=subject_id,
             rows=rows,
-            first_steps_done=db.first_steps_done(user.id),
+            agents=await agents_of(subject_id),
         )
 
-    @app.post("/first-steps/done")
-    async def first_steps_done(request: Request, csrf: str = Form()) -> Response:
-        """The person is done with `_account_top.html`: the Account page stops showing it."""
+    @app.post("/agents/{agent_id}/disconnect")
+    async def disconnect_agent(request: Request, agent_id: str, csrf: str = Form()) -> Response:
+        """The agent gets no new token for this person. They can connect it again."""
         check_csrf(request, csrf)
-        db.set_first_steps_done(current_user(request).id)
+        user = current_user(request)
+        # Keelie looks among this person's own agents only, so another's is not found.
+        if not user.subject_id:
+            raise NotYours
+        try:
+            await keelie.disconnect_agent(user.subject_id, agent_id)
+        except KeelieError as error:
+            # Not connected any more: the outcome the person wanted.
+            if error.code != "entity-not-found":
+                raise
         return RedirectResponse("/", status_code=303)
 
     async def api_url() -> str:
@@ -613,6 +633,7 @@ def create_app(
             request,
             "subscription.html",
             tab="overview",
+            agents=await agents_of(subscription.subject_id),
             subscription=subscription,
             plan=plan,
             pending=pending,

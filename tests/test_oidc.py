@@ -18,6 +18,8 @@ from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import Database
 from keelie_starter.demo import DemoKeelie
+from keelie_starter.keelie import KeelieError
+from keelie_starter.models import Agent
 from keelie_starter.oidc import OidcClient
 
 from .conftest import csrf_of
@@ -260,6 +262,55 @@ async def test_a_plan_the_agent_adds_later_shows_too(
     free = next(p for p in keelie.plans.values() if p.name == "Free")
     subscription = await keelie.create_subscription(subject.id, free.id, "agent-2")
     assert f"/subscriptions/{subscription.id}" in (await client.get("/plans")).text
+
+
+async def test_a_person_sees_their_agents_and_disconnects_one(
+    client: httpx.AsyncClient, login: Login, keelie: DemoKeelie
+) -> None:
+    await sign_in(client, login)
+    assert "connected agent" not in (await client.get("/")).text
+    [subject] = keelie.subjects.values()
+    claude, cursor, other = (
+        Agent(id=agent_id, name=name, connected_at="2026-12-30T08:00:00Z")
+        for agent_id, name in (
+            ("agent-1", "Claude"),
+            ("agent-2", "<b>Cursor</b>"),
+            ("agent-other", "Codex"),
+        )
+    )
+    keelie.agents = {subject.id: [claude, cursor], "someone-else": [other]}
+
+    both = (await client.get("/")).text
+    assert "Your connected agents</h2>" in both
+    assert "&lt;b&gt;Cursor" in both
+    assert "<b>Cursor" not in both
+    assert "Codex" not in both
+
+    refused = await client.post("/agents/agent-1/disconnect", data={"csrf": "no"})
+    assert refused.status_code == 404
+    csrf = both.split('name="csrf" value="')[1].split('"')[0]
+    # The second is a second click. The last is another person's agent, and stays.
+    for agent_id in ("agent-2", "agent-2", "agent-other"):
+        done = await client.post(f"/agents/{agent_id}/disconnect", data={"csrf": csrf})
+        assert (done.status_code, done.headers["location"]) == (303, "/")
+    assert "Your connected agent: Claude</h2>" in (await client.get("/")).text
+    await client.post("/agents/agent-1/disconnect", data={"csrf": csrf})
+    assert keelie.agents == {subject.id: [], "someone-else": [other]}
+    assert "connected agent" not in (await client.get("/")).text
+
+
+async def test_the_account_page_shows_when_keelie_cant_say_which_agents(
+    client: httpx.AsyncClient,
+    login: Login,
+    keelie: DemoKeelie,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await sign_in(client, login)
+    down = AsyncMock(side_effect=KeelieError(503, "issuer-unavailable", None, None))
+    monkeypatch.setattr(keelie, "list_agents", down)
+    account = await client.get("/")
+    assert account.status_code == 200
+    assert "connected agent" not in account.text
 
 
 async def test_a_part_of_someones_reference_is_not_them(
