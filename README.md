@@ -119,6 +119,10 @@ of the starter without merging it into your changes.
 | `docs/` | Your documentation, at `/docs`. See [Your docs](#your-docs). |
 | `static/logo.svg` | A file, at `/site/logo.svg`. A `favicon.svg` here replaces the starter's. |
 
+For search engines, the site lists its public pages and your docs at `/sitemap.xml`, and names that list
+in `/robots.txt`. A page in `templates/pages/` that has `<meta name="robots" content="noindex">` is
+left out.
+
 In demo mode, `DEMO_PLANS` shows your own plans before you publish them in Keelie.
 
 ### Your docs

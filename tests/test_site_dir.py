@@ -1,5 +1,6 @@
 """Your own pages, from SITE_DIR, on top of the starter's."""
 
+import re
 from pathlib import Path
 
 import httpx
@@ -69,6 +70,34 @@ async def test_a_markdown_page_is_sent_as_it_is(folder: Path) -> None:
         assert "x-robots-tag" not in answer.headers
         # The home page keeps its own address.
         assert (await client.get("/")).headers["content-type"].startswith("text/html")
+
+
+async def test_search_engines_get_a_list_of_the_public_pages(folder: Path) -> None:
+    pages = folder / "templates" / "pages"
+    (pages / "about.html").write_text("About")
+    (pages / "thanks.html").write_text('<meta name="robots" content="noindex">')
+    (pages / "index.md").write_text("# For agents")
+    (folder / "docs" / "set-up").mkdir(parents=True)
+    (folder / "docs" / "nav.toml").write_text(
+        '[[tab]]\ntitle = "Docs"\n[[tab.group]]\ntitle = "Start"\n'
+        'pages = ["index.md", "set-up/plans.md"]\n'
+    )
+    (folder / "docs" / "index.md").write_text("# Start")
+    (folder / "docs" / "set-up" / "plans.md").write_text("# Plans")
+    async with site(folder) as client:
+        answer = await client.get("/sitemap.xml")
+        assert answer.headers["content-type"].startswith("application/xml")
+        listed = re.findall("<loc>(.*?)</loc>", answer.text)
+        base = Settings(_env_file=None).site_url
+        assert listed == [
+            f"{base}{path}" for path in ("/", "/terms", "/about", "/docs", "/docs/set-up/plans")
+        ]
+        # A visitor who isn't signed in opens every one of them.
+        for url in listed:
+            assert (await client.get(url.removeprefix(base))).status_code == 200
+        robots = (await client.get("/robots.txt")).text
+    assert f"Sitemap: {base}/sitemap.xml" in robots
+    assert "Disallow: /auth/" in robots
 
 
 async def test_demo_plans_are_yours(folder: Path) -> None:
