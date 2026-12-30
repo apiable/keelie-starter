@@ -13,6 +13,7 @@ Keelie's consumer-site guide, prompts 00 to 05:
 """
 
 import hashlib
+import json
 import logging
 import secrets
 import uuid
@@ -1491,13 +1492,49 @@ def create_app(
     async def sitemap_xml() -> Response:
         return Response(sitemap, media_type="application/xml")
 
+    # For agents: what this domain offers, as an AI Catalog. Some look at one address, some at the
+    # other, so both have the same file.
+
+    catalog = read_catalog(site_dir) if site_dir else None
+    if catalog:
+
+        async def ai_catalog() -> Response:
+            return Response(
+                catalog,
+                media_type="application/ai-catalog+json",
+                headers={
+                    "Access-Control-Allow-Origin": "*",
+                    "Cache-Control": "public, max-age=300",
+                },
+            )
+
+        for address in ("ai-catalog.json", "ard.json"):
+            app.add_api_route(f"/.well-known/{address}", ai_catalog, name=address)
+
     @app.get("/robots.txt", include_in_schema=False)
     async def robots_txt() -> Response:
         # `/auth/` only starts a sign-in. Every other private page sends a visitor there.
         lines = ["User-agent: *", "Disallow: /auth/", "", f"Sitemap: {site_url}/sitemap.xml"]
+        if catalog:
+            lines.append(f"Agentmap: {site_url}/.well-known/ard.json")
         return PlainTextResponse("\n".join(lines) + "\n")
 
     return app
+
+
+def read_catalog(site_dir: Path) -> str | None:
+    """Your AI Catalog, `ai-catalog.json`, or None. A broken file stops the start."""
+    path = site_dir / "ai-catalog.json"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    try:
+        entries = json.loads(text)["entries"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"{path} is not an AI Catalog: it needs JSON with `entries`") from error
+    if not isinstance(entries, list):
+        raise ValueError(f"{path} is not an AI Catalog: `entries` is not a list")
+    return text
 
 
 def next_month() -> str:

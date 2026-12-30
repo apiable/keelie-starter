@@ -117,6 +117,7 @@ of the starter without merging it into your changes.
 | `templates/pages/how-it-works.html` | A new page, at `/how-it-works`. It can't take an address the site uses. |
 | `templates/pages/index.md` | A page for agents, at `/index.md`, sent as it is. |
 | `docs/` | Your documentation, at `/docs`. See [Your docs](#your-docs). |
+| `ai-catalog.json` | Your site's AI Catalog, at `/.well-known/ai-catalog.json` and `/.well-known/ard.json`. See [For agents that look at your domain](#for-agents-that-look-at-your-domain). |
 | `static/logo.svg` | A file, at `/site/logo.svg`. A `favicon.svg` here replaces the starter's. |
 
 For search engines, the site lists its public pages and your docs at `/sitemap.xml`, and names that list
@@ -124,6 +125,31 @@ in `/robots.txt`. A page in `templates/pages/` that has `<meta name="robots" con
 left out.
 
 In demo mode, `DEMO_PLANS` shows your own plans before you publish them in Keelie.
+
+### For agents that look at your domain
+
+The Keelie SDK serves an AI Catalog of your plans from your API. An agent that only knows your
+website looks there instead. Point it to the API with an `ai-catalog.json` in your `SITE_DIR`:
+
+```json
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:acme.com:catalog:api",
+      "displayName": "Acme API",
+      "description": "Weather forecasts for any place, sold by use.",
+      "type": "application/ai-catalog+json",
+      "url": "https://api.acme.com/.well-known/ai-catalog.json",
+      "representativeQueries": ["Get tomorrow's forecast", "Will it rain in Helsinki?"]
+    }
+  ]
+}
+```
+
+An entry can also be an MCP server or a registry. The formats are at
+[ai-catalog.io](https://ai-catalog.io) and in the
+[ARD specification](https://github.com/ards-project/ard-spec).
 
 ### Your docs
 

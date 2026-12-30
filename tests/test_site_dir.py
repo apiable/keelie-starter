@@ -100,6 +100,30 @@ async def test_search_engines_get_a_list_of_the_public_pages(folder: Path) -> No
     assert "Disallow: /auth/" in robots
 
 
+async def test_agents_find_your_catalog_at_both_addresses(folder: Path) -> None:
+    text = '{"entries": [{"displayName": "Acme é"}]}'
+    async with site(folder) as client:
+        assert (await client.get("/.well-known/ard.json")).status_code == 404
+        assert "Agentmap" not in (await client.get("/robots.txt")).text
+    (folder / "ai-catalog.json").write_text(text, encoding="utf-8")
+    async with site(folder) as client:
+        for address in ("ai-catalog.json", "ard.json"):
+            answer = await client.get(f"/.well-known/{address}")
+            assert answer.status_code == 200
+            assert answer.text == text
+            assert answer.headers["content-type"].startswith("application/ai-catalog+json")
+            # An agent in a browser may read it too.
+            assert answer.headers["access-control-allow-origin"] == "*"
+        assert "/.well-known/ard.json" in (await client.get("/robots.txt")).text
+
+
+@pytest.mark.parametrize("text", ["{", "[]", "{}", '{"entries": {}}'])
+def test_a_broken_catalog_stops_the_start(folder: Path, text: str) -> None:
+    (folder / "ai-catalog.json").write_text(text)
+    with pytest.raises(ValueError, match="is not an AI Catalog"):
+        site(folder)
+
+
 async def test_demo_plans_are_yours(folder: Path) -> None:
     async with site(folder) as client:
         home = (await client.get("/")).text
