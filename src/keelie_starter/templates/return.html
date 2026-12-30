@@ -18,7 +18,7 @@
         const state = await answer.json();
         if (state.done) {
           document.getElementById("headline").textContent = {{ ("Your card is saved" if card else "Thank you") | tojson }};
-          document.getElementById("message").textContent = {{ card | tojson }} ? "Nothing was charged." : "Your balance is " + state.balance + " credits.";
+          document.getElementById("message").textContent = {{ card | tojson }} ? "Nothing was charged." : "Your balance is " + state.balance + " credits." + (state.note ? " " + state.note : "");
           document.getElementById("next").style.display = "block";
           return;
         }

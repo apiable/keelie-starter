@@ -108,7 +108,13 @@ async def test_the_paid_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> N
     )
     assert confirmed.headers["location"] == f"/subscriptions/{sid}/return?kind=pay"
     state = await client.get(f"/subscriptions/{sid}/state?kind=pay")
-    assert state.json() == {"done": True, "status": "active", "balance": "100,000"}
+    assert state.json() == {"done": True, "status": "active", "balance": "100,000", "note": ""}
+    # Bought in the middle of a month: Keelie grants the share of the days left.
+    whole = keelie.subscriptions[sid].balance
+    keelie.subscriptions[sid].balance = whole / 4
+    state = await client.get(f"/subscriptions/{sid}/state?kind=pay")
+    assert "On the 1st you get the full 100,000." in state.json()["note"]
+    keelie.subscriptions[sid].balance = whole
     # Paid: the same click now goes to where the payment stands, not to a page.
     after = await client.post(location, data=form)
     assert after.headers["location"] == f"/subscriptions/{sid}/return?kind=pay"
@@ -151,7 +157,7 @@ async def test_the_paid_path_with_the_card_form_on_the_site(
     )
     assert confirmed.status_code == 303
     state = await client.get(f"/subscriptions/{sid}/state?kind=pay")
-    assert state.json() == {"done": True, "status": "active", "balance": "100,000"}
+    assert state.json() == {"done": True, "status": "active", "balance": "100,000", "note": ""}
 
 
 async def test_the_packs_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> None:
@@ -192,6 +198,7 @@ async def test_the_packs_path(client: httpx.AsyncClient, keelie: DemoKeelie) -> 
         "done": True,
         "status": "active",
         "balance": "10,000",
+        "note": "",
     }
     # Paid: the same click now goes to where the payment stands, not to a page.
     after = await client.post(location, data=form)
