@@ -21,11 +21,21 @@ class CreditPack(KeelieModel):
     price: int
 
 
+class AutoReloadSuggestion(KeelieModel):
+    """The level and the pack that the plan suggests for the automatic top-up."""
+
+    default_threshold: int
+    default_pack: int
+
+
 class Pricing(KeelieModel):
     fee: int
     credits_per_period: int
     period: str = "month"
     credit_packs: list[CreditPack] = []
+    # Whether the plan's unused credits stay into the next month.
+    credit_rollover: bool = False
+    auto_reload: AutoReloadSuggestion | None = None
 
 
 class PlanScope(KeelieModel):

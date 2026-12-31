@@ -26,8 +26,12 @@
   {% elif s.spend_alert_reached %}
     <div class="notice">{{ limit_title(s) }} At the limit, your calls stop until next month. <a href="/subscriptions/{{ s.id }}/billing#limit">Change the limit</a>.</div>
   {% endif %}
+  {% include "_no_card.html" %}
+  {% if s.auto_reload and s.status == 'active' and s.auto_reload_state in ('failed', 'action_required') %}
+    <div class="notice"><strong>{% if s.auto_reload_state == 'failed' %}Your bank refused the last automatic top-up.{% else %}Your bank wants you to confirm the last automatic top-up.{% endif %}</strong> We don't try again by ourselves. <a href="/subscriptions/{{ s.id }}/billing#auto-top-up">See what to do</a>.</div>
+  {% endif %}
   {% if s.credits_alert_reached and s.status == 'active' %}
-    <div class="notice">{% if not s.out_of_credits %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
+    <div class="notice">{% if not s.out_of_credits %}Your credits are running low. At zero, your calls stop.{% else %}<strong>You have no credits.</strong> Your calls are refused until you get more.{% endif %}{% if next_credits %} Your next {{ credits_text(next_credits) }} come on 1 {{ next_month }}.{% endif %} {% if plan.pricing.credit_packs %}<a href="/subscriptions/{{ s.id }}/top-up">Buy credits</a>{% else %}<a href="/subscriptions/{{ s.id }}/plan">Change plan</a>{% endif %}.</div>
   {% endif %}
 
   {% include "_overview_top.html" %}
@@ -55,6 +59,7 @@
       <div class="value" style="font-size:1.1rem;margin-top:6px">{% if plan.pricing.fee %}{{ price(plan.pricing.fee, plan.currency) }} a {{ plan.pricing.period }}{% elif plan.pricing.credits_per_period %}Free{% else %}Pay as you go{% endif %}</div>
       <div class="note">
         {% if plan.pricing.credits_per_period %}{{ credits_text(plan.pricing.credits_per_period) }} credits each {{ plan.pricing.period }}.{% endif %}
+        {% if next_credits %}The next come on 1 {{ next_month }}.{% endif %}
         {% if s.paid_period %}Paid through {{ month_text(s.paid_period) }}.{% endif %}
       </div>
     </div>

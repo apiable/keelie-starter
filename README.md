@@ -40,13 +40,18 @@ plans shows one way to sell:
 2. **Choose a plan** from the published plans of your product.
 3. **Pay** the monthly fee, or **buy a pack** of credits, through Stripe.js.
 4. **Get a credential**: a client ID and a client secret, shown once. **Revoke** it.
-5. **See how to call your API** with it: the token address, the audience and a `curl` example.
+5. **Follow their use and balance**, set a usage limit, and turn on automatic top-up.
+6. **Change plan or cancel.**
+7. **See how to call your API** with it: the token address, the audience and a `curl` example.
 
 ## Go live
 
-1. Sign up as a Provider and register your API's address. Follow steps 1 and 2 of the
-   [Keelie SDK quickstart](https://github.com/apiable/keelie-sdk/blob/main/docs/quickstart.md).
-2. Register your product from its OpenAPI file, then make and publish its plans.
+1. Sign up to Keelie, register your product from its OpenAPI file, then make and publish its plans.
+   Your agent can do it: see [Set up with your agent](https://keelie.io/docs/set-up-with-your-agent).
+   Or do it yourself with the [quickstart](https://keelie.io/docs/quickstart). If your agent signed
+   you up already, don't sign up again: that makes a second company.
+2. Protect your API with the [Keelie SDK](https://keelie.io/docs/sdks). For its `billing_url`, give
+   this site's `/account`.
 3. Make a credential for the site. It manages your customers and reads your plans, and it can't
    change your company, your products or your plans.
    - Make a key pair with the commands in
@@ -57,7 +62,8 @@ plans shows one way to sell:
      admin credential.
    - Copy `.env.example` to `.env`. Set `KEELIE_MODE=live`, `KEELIE_CLIENT_ID` to the `client_id`
      of the answer, `KEELIE_PRIVATE_KEY_FILE` to the path of the key, your org id and your product
-     id. If your host gives secrets as variables, set `KEELIE_PRIVATE_KEY` to the key itself.
+     id. `KEELIE_API` and `KEELIE_TOKEN_URL` hold Keelie's addresses during its beta, `api.dev.keelie.io`.
+     If your host gives secrets as variables, set `KEELIE_PRIVATE_KEY` to the key itself.
 4. Set your brand: `SITE_NAME`, `SITE_TAGLINE`, `ACCENT_COLOR`, `COLOR_SCHEME`, `SCOPE_WORDS`. Say what your API does in `ABOUT_HEADING` and `ABOUT`. Set
    `API_EXAMPLE_PATH` to a call on your API. If your API does not answer at its audience, set
    `API_BASE_URL` to the address where it does answer. Set `API_EXAMPLE_RESPONSE` to what that
@@ -68,14 +74,17 @@ plans shows one way to sell:
    form on your own site instead.
    Set `CREDENTIALS_PAGE=false` if your customers make no credential for their code. The site then
    has no Credentials pages, and `_get_started.html` and `_no_plan.html` need your own text.
-5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`.
+5. Replace `templates/terms.html` with your terms, and set `TERMS_VERSION`. Until then the site
+   shows a placeholder, and logs a warning when it starts. Say in your terms what happens to
+   credits: those of a plan end with the month unless the plan rolls them over, packs stay, and
+   both end with the plan.
 6. Run it behind https: `uv run uvicorn keelie_starter.asgi:app --host 0.0.0.0 --port 8000`.
 
 The site fails at startup if a live setting is missing, and names it.
 
 ## The rules this code keeps
 
-They come from Keelie's consumer-site guide. Keep them when you change the code.
+Keep them when you change the code.
 
 - **Every call to Keelie goes from the server.** The browser never calls Keelie. It never sees your
   credential or a Keelie token. Stripe.js gets three values: the publishable key, the account,
@@ -226,10 +235,13 @@ uv run pytest
 - **Not in the path of your API calls.** Your Consumers call your API directly. The SDK in your
   API checks their tokens locally. This site only sells the access.
 - **Not a sign-in for agents.** An agent can use a credential that a person pastes into it. For
-  agents that connect by themselves through your sign-in, see prompt 06 of Keelie's consumer-site
-  guide.
-- **Not the balance page, spend cap or automatic top-up.** The Keelie API has them. Add them when
-  you need them.
+  agents that connect by themselves through your sign-in, see
+  [docs/agent-sign-in.md](docs/agent-sign-in.md).
+- **Not a mailer.** The site shows a warning when credits run low, a limit is near or a price
+  changes, and sends no email. To write to your customers, listen to
+  [Keelie's webhooks](https://keelie.io/docs/operate/webhooks).
+- **Not a full account system.** Its own accounts have no "forgot password" and no "delete my
+  account". Add them, or use your own login with `OIDC_ISSUER`.
 
 ## Security
 

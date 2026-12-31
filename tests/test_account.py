@@ -2,6 +2,7 @@
 
 import html
 import re
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
@@ -11,7 +12,7 @@ from keelie_starter.app import create_app
 from keelie_starter.config import Settings
 from keelie_starter.db import BillingDetails, Database
 from keelie_starter.demo import DemoKeelie, demo_plans
-from keelie_starter.models import AutoReloadSettings
+from keelie_starter.models import AutoReloadSettings, AutoReloadSuggestion
 from tests.conftest import csrf_of, field_of, sign_up, subscribe
 
 FREE, PRO, PAYG = (plan.id for plan in demo_plans())
@@ -152,7 +153,10 @@ async def test_the_monthly_limit(client: httpx.AsyncClient, keelie: DemoKeelie) 
         data={"csrf": token, "spend_cap": "1,000", "alert_percent": "90"},
     )
     shown = (await client.get(saved.headers["location"])).text
-    assert "Saved. Your usage limit is 1,000 credits a month, and we warn you at 90%." in shown
+    assert (
+        "Saved. Your usage limit is 1,000 credits a month, and this site shows a warning at 90%."
+        in shown
+    )
     assert str(keelie.subscriptions[sid].spend_cap) == "1000"
     assert keelie.subscriptions[sid].spend_alert_percent == 90
     keelie.use(sid, 950)
@@ -599,3 +603,135 @@ async def test_billing_offers_a_pack_until_one_is_bought(
     billing = (await client.get(f"/subscriptions/{sid}/billing")).text
     assert "No packs bought yet." not in billing
     assert f'Newest first · <a href="/subscriptions/{sid}/top-up">Buy credits</a>' in billing
+
+
+async def test_a_plan_that_ends_warns_before_a_purchase(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=True)
+    sub = keelie.subscriptions[sid]
+    sub.auto_reload = AutoReloadSettings(threshold=1000, pack=10_000, monthly_limit=10_000)
+    warning = "end with it"
+    assert warning not in (await client.get(f"/subscriptions/{sid}/top-up")).text
+
+    await client.post(f"/subscriptions/{sid}/cancel", data={"csrf": await csrf(client)})
+    assert warning in (await client.get(f"/subscriptions/{sid}/top-up")).text
+    billing = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert "Turn this off if you don't need more until then" in billing
+
+
+async def test_the_billing_page_of_a_plan_that_ends_promises_no_more_fees(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PRO))
+    sub = keelie.subscriptions[sid]
+    sub.status, sub.paid_period, sub.card_saved = "active", "2026-12", True
+    charged = "The fee is charged to your card on the 1st"
+    assert charged in (await client.get(f"/subscriptions/{sid}/billing")).text
+
+    sub.cancel_at_period_end = True
+    ending = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert charged not in ending
+    assert "we charge no more fees" in ending
+
+
+async def test_a_paid_plan_with_no_card_says_so_before_the_next_fee(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    """The first month's share was too small for Stripe, so nobody was asked for a card."""
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PRO))
+    sub = keelie.subscriptions[sid]
+    sub.status, sub.paid_period = "active", "2026-12"
+    for path in ("", "/billing"):
+        page = (await client.get(f"/subscriptions/{sid}{path}")).text
+        assert "No card is saved for this plan." in page
+        assert "$9, is due on 1 " in page
+
+    sub.card_saved = True
+    for path in ("", "/billing"):
+        page = (await client.get(f"/subscriptions/{sid}{path}")).text
+        assert "No card is saved for this plan." not in page
+
+
+async def test_the_overview_says_when_the_next_credits_come(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, FREE))
+    assert "The next come on 1 " in (await client.get(f"/subscriptions/{sid}")).text
+
+    keelie.use(sid, 1000)
+    empty = (await client.get(f"/subscriptions/{sid}")).text
+    assert "You have no credits." in empty
+    assert "Your next 1,000 come on 1 " in empty
+
+    keelie.subscriptions[sid].cancel_at_period_end = True
+    assert " come on 1 " not in (await client.get(f"/subscriptions/{sid}")).text
+
+
+async def test_the_overview_shows_a_refused_automatic_top_up(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    await buy_pack(client, sid, "10000", save=True)
+    sub = keelie.subscriptions[sid]
+    sub.auto_reload = AutoReloadSettings(threshold=1000, pack=10_000, monthly_limit=10_000)
+    assert "Your bank refused" not in (await client.get(f"/subscriptions/{sid}")).text
+
+    sub.auto_reload_state = "failed"
+    assert "Your bank refused the last automatic top-up." in (
+        (await client.get(f"/subscriptions/{sid}")).text
+    )
+    assert "We don't try it again." in (await client.get(f"/subscriptions/{sid}/billing")).text
+
+
+async def test_the_automatic_top_up_starts_from_the_plans_suggestion(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PAYG))
+    assert 'name="threshold" value="1000"' in (
+        (await client.get(f"/subscriptions/{sid}/billing")).text
+    )
+
+    plan = keelie.plans[PAYG]
+    suggested = AutoReloadSuggestion(default_threshold=25_000, default_pack=100_000)
+    pricing = plan.pricing.model_copy(update={"auto_reload": suggested})
+    keelie.plans[PAYG] = plan.model_copy(update={"pricing": pricing})
+    page = (await client.get(f"/subscriptions/{sid}/billing")).text
+    assert 'name="threshold" value="25000"' in page
+    assert '<option value="100000" selected>' in page
+
+
+async def test_a_dearer_version_of_the_same_plan_is_no_upgrade(
+    client: httpx.AsyncClient, keelie: DemoKeelie
+) -> None:
+    await sign_up(client)
+    sid = subscription_id_of(await subscribe(client, PRO))
+    sub = keelie.subscriptions[sid]
+    sub.status, sub.paid_period = "active", datetime.now(UTC).strftime("%Y-%m")
+    old = keelie.plans[PRO]
+
+    def version_two(fee: int, credits: int) -> None:
+        pricing = old.pricing.model_copy(update={"fee": fee, "credits_per_period": credits})
+        keelie.plans["pro-2"] = old.model_copy(
+            update={"id": "pro-2", "plan_family_id": old.id, "pricing": pricing}
+        )
+
+    keelie.plans[PRO] = old.model_copy(update={"status": "archived"})
+    version_two(1200, old.pricing.credits_per_period)
+    assert "$12" not in (await client.get(f"/subscriptions/{sid}/plan")).text
+    # One that gives more for its price is an upgrade like any other.
+    version_two(1200, old.pricing.credits_per_period * 2)
+    assert "$12" in (await client.get(f"/subscriptions/{sid}/plan")).text
+
+
+async def test_the_account_has_an_address_of_its_own(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/account")).headers["location"] == "/login"
+    await sign_up(client)
+    assert (await client.get("/account")).headers["location"] == "/"

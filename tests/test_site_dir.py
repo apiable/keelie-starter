@@ -180,3 +180,25 @@ async def test_you_add_to_the_top_of_the_account_page(folder: Path) -> None:
         await subscribe(client, field_of((await client.get("/plans")).text, "plan_id"))
         account = (await client.get("/")).text
     assert account.index("<h2>Connect Growth0") < account.index("Balance")
+
+
+@pytest.mark.parametrize("own_terms", [False, True])
+def test_a_live_site_warns_while_its_terms_are_the_placeholder(
+    folder: Path, caplog: pytest.LogCaptureFixture, own_terms: bool
+) -> None:
+    if own_terms:
+        (folder / "templates" / "terms.html").write_text("<h1>Our terms</h1>")
+    settings = Settings(
+        keelie_mode="live",
+        keelie_api="https://api.keelie.example",
+        keelie_token_url="https://api.keelie.example/token",
+        keelie_client_id="site",
+        keelie_client_secret="lab",
+        keelie_org_id="o",
+        keelie_product_id="p",
+        database_path=":memory:",
+        site_dir=str(folder),
+        _env_file=None,
+    )
+    create_app(settings, db=Database(":memory:"))
+    assert ("placeholder" in caplog.text) is not own_terms

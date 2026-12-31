@@ -16,6 +16,7 @@ from keelie_starter.keelie import Json, KeelieError
 from keelie_starter.models import (
     Agent,
     AutoReloadSettings,
+    AutoReloadState,
     CheckoutPage,
     Credential,
     CredentialCreated,
@@ -115,6 +116,8 @@ class _Sub:
     # Why keelie's automatic top-up buys nothing now (`auto_reload_paused`). The demo never sets
     # it by itself: a test sets it to see the page.
     paused: str | None = None
+    # How the last automatic charge went. The demo never sets it; a test can.
+    auto_reload_state: AutoReloadState = "ok"
     created_at: str = field(default_factory=lambda: _now())
     ledger: list[LedgerEntry] = field(default_factory=list)
 
@@ -231,6 +234,7 @@ class DemoKeelie:
             spend_alert_reached=reached,
             credits_alert_reached=sub.balance <= left,
             auto_reload=sub.auto_reload,
+            auto_reload_state=sub.auto_reload_state,
             auto_reload_card_saved=sub.card_saved,
             auto_reload_paused=sub.paused if sub.auto_reload else None,
             created_at=sub.created_at,

@@ -2,7 +2,7 @@
 {% block title %}Plans{% endblock %}
 {% block content %}
 <div class="account-head"><div><div class="crumb"><a href="/">Account</a> / Plans</div><h1>Choose a plan</h1></div></div>
-<p class="muted" style="margin-top:-8px;margin-bottom:24px">{{ settings.credit_words }}. Already on a plan? Change it from that plan's Plan tab.</p>
+<p class="muted" style="margin-top:-8px;margin-bottom:24px">{{ settings.credit_words }}. Already on a plan? Change it from that plan's Plan tab.<br>Your first month can be a share of the days left in it: a lower fee, and fewer credits.</p>
 {% if error %}<div class="error" style="margin-bottom:16px">{{ error }}</div>{% endif %}
 {% if not subject_id %}
   <div class="notice" style="margin-bottom:16px">We're still setting up your account. Reload this page in a minute before you choose a plan.</div>
