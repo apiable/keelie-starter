@@ -42,6 +42,7 @@ class Login:
     sub: str = SUB
     email: str | None = "grace@example.com"
     wrong_nonce: bool = False
+    prompts: list[str] | None = None  # prompt_values_supported, when the login names them
 
     def jwks(self) -> dict[str, Any]:
         public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
@@ -73,6 +74,7 @@ class Login:
                     "token_endpoint": f"{ISSUER}/protocol/openid-connect/token",
                     "jwks_uri": f"{ISSUER}/protocol/openid-connect/certs",
                     "end_session_endpoint": f"{ISSUER}/protocol/openid-connect/logout",
+                    **({"prompt_values_supported": self.prompts} if self.prompts else {}),
                 },
             )
         if path.endswith("/certs"):
@@ -154,8 +156,21 @@ async def test_login_and_signup_go_to_the_providers_login(client: httpx.AsyncCli
 
     signup = await client.get("/signup")
     assert signup.headers["location"] == "/auth/start?sign_up=1"
+    # Auth0 names no `create`, and ignores it. Its own parameter opens the sign-up form.
     start = await client.get("/auth/start?sign_up=1")
-    assert parse_qs(urlparse(start.headers["location"]).query)["prompt"] == ["create"]
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    assert query["screen_hint"] == ["signup"]
+    assert "prompt" not in query
+
+
+async def test_signup_asks_for_the_standard_prompt_where_the_login_has_it(
+    client: httpx.AsyncClient, login: Login
+) -> None:
+    login.prompts = ["none", "login", "create"]
+    start = await client.get("/auth/start?sign_up=1")
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    assert query["prompt"] == ["create"]
+    assert "screen_hint" not in query
 
 
 async def test_the_persons_sub_is_the_user_and_the_external_ref(

@@ -49,7 +49,7 @@ kbd { font: 0.75rem/1 var(--mono); color: var(--muted); border: 1px solid var(--
 .docs-toc .level-3 a { padding-left: var(--space-5); }
 .docs-toc a:hover { color: var(--ink); }
 .docs-toc a.on { color: var(--accent); border-left-color: var(--accent); }
-.docs-menu { display: none; }
+.docs-menu, .docs-site { display: none; }
 
 /* The text */
 
@@ -133,4 +133,8 @@ kbd { font: 0.75rem/1 var(--mono); color: var(--muted); border: 1px solid var(--
   .docs-find-open kbd { display: none; }
   .docs-find-open span { font-size: 0; }
   .docs-find-open span::before { content: "Search"; font-size: 0.875rem; }
+}
+/* The width at which site.css drops these links from the header. */
+@media (max-width: 640px) {
+  .docs-site { display: block; margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
 }
