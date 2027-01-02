@@ -101,9 +101,13 @@ class OidcClient:
             "code_challenge_method": "S256",
         }
         if sign_up:
-            # OpenID Connect's `prompt=create`: the login opens on its sign-up form. A login that
-            # does not know it shows its sign-in form, which links to sign-up.
-            query["prompt"] = "create"
+            # The login opens on its sign-up form. `prompt=create` is OpenID Connect's way, and a
+            # login that knows it says so in its discovery. Auth0 doesn't: it has `screen_hint`.
+            # A login that knows neither shows its sign-in form, which links to sign-up.
+            if "create" in (metadata.get("prompt_values_supported") or []):
+                query["prompt"] = "create"
+            else:
+                query["screen_hint"] = "signup"
         url = f"{metadata['authorization_endpoint']}?{urlencode(query)}"
         return Start(url, state, nonce, verifier)
 

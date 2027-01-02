@@ -27,6 +27,8 @@
 <div class="wrap docs-page">
   <button class="docs-menu secondary" type="button" id="docs-menu" aria-expanded="false" aria-controls="docs-side">{{ place.group.title }}: {{ doc.nav_title }}</button>
   <nav class="docs-side" id="docs-side" aria-label="{{ place.tab.title }}">
+    {# The links that the header of a phone has no room for. #}
+    <div class="docs-site">{% include "_nav.html" %}{% if not user %}<a href="/#pricing">Pricing</a>{% endif %}</div>
     {% for group in place.tab.groups %}
     <div class="docs-group">{{ group.title }}</div>
     <ul>
